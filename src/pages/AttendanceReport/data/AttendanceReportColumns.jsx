@@ -1,4 +1,3 @@
-
 // File: src\pages\AttendanceReport\data\AttendanceReportColumns.jsx
 
 // ---------- Module-level helpers ----------
@@ -51,6 +50,87 @@ const buildFullDate = (dateValue) => {
     month: "long",
     day: "numeric",
   });
+};
+
+/**
+ * Format a punch timestamp as a compact 24h time (HH:mm).
+ * Accepts full ISO/date-time strings or plain "HH:mm[:ss]" strings.
+ * Returns "" when the value is missing or invalid.
+ */
+export const formatTime = (value) => {
+  if (!value) return "";
+
+  const str = String(value).trim();
+
+  // Plain time string like "09:30" or "09:30:15"
+  const plain = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (plain) return plain[1].padStart(2, "0") + ":" + plain[2];
+
+  const date = new Date(str);
+  if (isNaN(date.getTime())) return "";
+
+  return date.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+};
+
+/**
+ * Arrival (in) time of a record, formatted. "" if none.
+ */
+export const getInTime = (record) => {
+  if (!record) return "";
+  return formatTime(record.firstPunchInLocal || record.firstPunchIn);
+};
+
+/**
+ * Departure (out) time of a record, formatted. "" if none.
+ */
+export const getOutTime = (record) => {
+  if (!record) return "";
+  return formatTime(record.lastPunchOutLocal || record.lastPunchOut);
+};
+
+/**
+ * In / Out times to DISPLAY (table cell, tooltip, export).
+ * Rule: if there is no punch-in time, the out time is not shown either,
+ * so both become "--". A missing out time on its own also shows "--".
+ */
+export const getDisplayTimes = (record) => {
+  const inTime = getInTime(record);
+  const outTime = getOutTime(record);
+
+  if (!inTime) {
+    return { inTime: "--", outTime: "--" };
+  }
+  return { inTime: inTime, outTime: outTime || "--" };
+};
+
+/**
+ * Statuses where we always show the In/Out lines, even when
+ * both times are missing (they will show as "--").
+ */
+const ALWAYS_SHOW_TIME_STATUSES = ["PRESENT", "HALF_DAY", "SHORT_LEAVE"];
+
+/**
+ * Whether the In Time / Out Time lines should be displayed for a record.
+ * - Shown if at least one of the times exists (missing ones show "--").
+ * - Always shown for working-day statuses (Present / Half Day / Short Leave).
+ */
+export const shouldShowTimes = (record, status) => {
+  const inTime = getInTime(record);
+  const outTime = getOutTime(record);
+  return Boolean(inTime || outTime) || ALWAYS_SHOW_TIME_STATUSES.includes(status);
+};
+
+/**
+ * Single-line text with titles, e.g. "In Time: 09:30 | Out Time: --".
+ * If there is no in time, both show "--".
+ */
+export const getTimeText = (record) => {
+  const display = getDisplayTimes(record);
+  return "In Time: " + display.inTime + " | Out Time: " + display.outTime;
 };
 
 /**
@@ -224,7 +304,7 @@ export const getAttendanceReportColumns = ({ monthDays = [] }) => {
   // Dynamic day columns with day names.
   const dayColumns = monthDays.map((dayInfo) => ({
     header: (
-      <div className="flex flex-col items-center min-w-[40px]">
+      <div className="flex flex-col items-center min-w-[80px]">
         <span className="text-xs font-medium text-gray-400">
           {dayInfo.dayName}
         </span>
@@ -254,23 +334,25 @@ export const getAttendanceReportColumns = ({ monthDays = [] }) => {
         );
       }
 
-      // ✅ Use the EFFECTIVE status (calculates SL if between 4:30 PM - 6:30 PM)
+      // Use the EFFECTIVE status (calculates SL if between 4:30 PM - 6:30 PM)
       const status = getEffectiveAttendanceStatus(attendanceRecord);
 
       let bgColor = "bg-gray-500/20 text-gray-400";
       let label = "-";
       let tooltipText = status || "Unknown";
 
+      // Raw out time is used only for the P / NA status decision.
+      const outTime = getOutTime(attendanceRecord);
+
+      // Times to DISPLAY (no in time => both show "--").
+      const displayTimes = getDisplayTimes(attendanceRecord);
+
+      const normalizedDate = normalizeDate(attendanceRecord.date);
+      const isPastDay = normalizedDate && normalizedDate < getTodayDate();
+
       switch (status) {
         case "PRESENT": {
-          const hasPunchOut =
-            attendanceRecord.lastPunchOutLocal || attendanceRecord.lastPunchOut;
-
-          const normalizedDate = normalizeDate(attendanceRecord.date);
-          const today = getTodayDate();
-          const isPastDay = normalizedDate && normalizedDate < today;
-
-          if (hasPunchOut) {
+          if (outTime) {
             bgColor = "bg-green-500/20 text-green-400";
             label = "P";
             tooltipText = "Present";
@@ -341,32 +423,16 @@ export const getAttendanceReportColumns = ({ monthDays = [] }) => {
         tooltipText = tooltipText + " - " + attendanceRecord.remarks;
       }
 
-      // Add punch-in time if available.
-      if (attendanceRecord.firstPunchIn) {
-        const punchTime = new Date(
-          attendanceRecord.firstPunchIn
-        ).toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-        tooltipText = tooltipText + " | In: " + punchTime;
-      }
+      // Show the In Time / Out Time lines?
+      const showTimes = shouldShowTimes(attendanceRecord, status);
 
-      // Add punch-out time if available.
-      if (attendanceRecord.lastPunchOut) {
-        const punchOutTime = new Date(
-          attendanceRecord.lastPunchOut
-        ).toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-        tooltipText = tooltipText + " | Out: " + punchOutTime;
-      } else if (status === "PRESENT") {
-        tooltipText = tooltipText + " | Out: Not punched out";
+      // Add In Time / Out Time to tooltip (no in time => both "--").
+      if (showTimes) {
+        tooltipText = tooltipText + " | " + getTimeText(attendanceRecord);
       }
 
       return (
-        <div className="flex items-center justify-center group relative">
+        <div className="flex flex-col items-center justify-center group relative gap-0.5">
           <span
             className={
               "px-2 py-1 rounded text-xs font-medium " +
@@ -376,6 +442,18 @@ export const getAttendanceReportColumns = ({ monthDays = [] }) => {
           >
             {label}
           </span>
+
+          {showTimes && (
+            <div className="flex flex-col items-center leading-tight text-[10px] whitespace-nowrap">
+              <span className="text-green-300/80">
+                In Time: {displayTimes.inTime}
+              </span>
+              <span className="text-red-300/80">
+                Out Time: {displayTimes.outTime}
+              </span>
+            </div>
+          )}
+
           <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 hidden group-hover:block bg-gray-800 text-white text-[10px] rounded-md px-2 py-1 max-w-xs whitespace-normal z-50 shadow-lg">
             <div className="font-semibold">{tooltipDate}</div>
             <div className="mt-1">{tooltipText}</div>

@@ -1,5 +1,5 @@
 import React from 'react';
-
+// test
 function Table({ columns = [], data = [], loading = false, emptyMessage = "No records found" }) {
   return (
     <div className='w-full overflow-x-auto'>

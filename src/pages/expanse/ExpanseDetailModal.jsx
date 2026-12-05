@@ -359,11 +359,7 @@ const ExpanseDetailModal = ({
                     </tbody>
                 </table>
 
-                <!-- ✅ ADDED: Dedicated Remarks Section below the table for better visibility -->
-                <div style="padding: 4px; font-weight: bold; border-bottom: 1px solid #000; background-color: #f2f2f2;">Remarks:</div>
-                <div style="padding: 4px; border-bottom: 1px solid #000; min-height: 20px;">
-                    ${expense.remarks || 'No remarks provided.'}
-                </div>
+              
 
                 <!-- Summary Section -->
                 <table style="width: 100%; border-collapse: collapse;">
@@ -389,11 +385,11 @@ const ExpanseDetailModal = ({
                     </tr>
                     <tr>
                         <td style="border-bottom: 1px solid #000; border-right: 1px solid #000; padding: 4px;">Amount Approved:</td>
-                        <td style="border-bottom: 1px solid #000; padding: 4px; text-align: right;">₹${expense.status === 'APPROVED' ? totalAmount : 0}</td>
+                        <td style="border-bottom: 1px solid #000; padding: 4px; text-align: right;">₹${expense.status === 'APPROVED' ? reimbursableAmount : 0}</td>
                     </tr>
                     <tr>
                         <td style="border-bottom: 1px solid #000; border-right: 1px solid #000; padding: 4px;">Approval Status:</td>
-                        <td style="border-bottom: 1px solid #000; padding: 4px;">${captalizeWords(expense.status)}</td>
+                        <td style="border-bottom: 1px solid #000; padding: 4px; text-align: right;">${captalizeWords(expense.status)}</td>
                     </tr>
                     <tr>
                         <td style="border-right: 1px solid #000; padding: 4px; height: 60px; vertical-align: top; font-weight: bold; width: 50%;">Employee Signature</td>

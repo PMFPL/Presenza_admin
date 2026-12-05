@@ -226,18 +226,18 @@ export const generateExpensePDF = async (expenseData) => {
 
         // -------- 8. Dedicated Remarks Section --------
         // Added for better visibility if remarks are long
-        doc.setFont('helvetica', 'bold');
-        doc.text('Remarks:', margin + 2, y + 5.5);
-        doc.setFont('helvetica', 'normal');
-        y += 6;
+        // doc.setFont('helvetica', 'bold');
+        // doc.text('Remarks:', margin + 2, y + 5.5);
+        // doc.setFont('helvetica', 'normal');
+        // y += 6;
         
-        const fullRemarksText = expenseData.remarks || 'No remarks provided.';
-        const splitRemarks = doc.splitTextToSize(fullRemarksText, pageWidth - margin * 2 - 4);
-        const remarksBoxHeight = Math.max(8, splitRemarks.length * 5 + 4);
+        // const fullRemarksText = expenseData.remarks || 'No remarks provided.';
+        // const splitRemarks = doc.splitTextToSize(fullRemarksText, pageWidth - margin * 2 - 4);
+        // const remarksBoxHeight = Math.max(8, splitRemarks.length * 5 + 4);
         
-        drawRect(margin, y, pageWidth - margin * 2, remarksBoxHeight);
-        doc.text(splitRemarks, margin + 2, y + 5.5);
-        y += remarksBoxHeight + 6;
+        // drawRect(margin, y, pageWidth - margin * 2, remarksBoxHeight);
+        // doc.text(splitRemarks, margin + 2, y + 5.5);
+        // y += remarksBoxHeight + 6;
 
         // -------- 9. Summary Table --------
         doc.setFont('helvetica', 'normal');
@@ -249,7 +249,7 @@ export const generateExpensePDF = async (expenseData) => {
             { label: 'Total Expenses Incurred:', value: formatRs(finalTotal) },
             { label: 'Spent by Company:', value: formatRs(finalCompanyPaid) },
             { label: 'Balance to Receive:', value: formatRs(finalReimbursable) },
-            { label: 'Amount Approved:', value: formatRs(status === 'APPROVED' ? finalTotal : 0) },
+            { label: 'Amount Approved:', value: formatRs(status === 'APPROVED' ? finalReimbursable : 0) },
             { label: 'Approval Status:', value: captalizeWords(expenseData.status) }
         ];
 

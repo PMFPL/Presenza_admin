@@ -1,8 +1,5 @@
-import { PiUsersFourDuotone } from 'react-icons/pi';
+import { PiUsersFourDuotone, PiBuildingsDuotone, PiCalendarDuotone } from 'react-icons/pi';
 import { RxDashboard } from 'react-icons/rx';
-
-// Remove the role check from here
-// const role = localStorage.getItem('Role');
 
 // Create a function that returns the sidebar items
 export const getSidebarItems = () => {
@@ -37,13 +34,13 @@ export const getSidebarItems = () => {
     // Show only for CEO
     ...(role === 'CEO'
       ? [
-        {
-          id: 5,
-          path: 'user_tracker',
-          title: 'User Tracker',
-          icon: PiUsersFourDuotone,
-        },
-      ]
+          {
+            id: 5,
+            path: 'user_tracker',
+            title: 'User Tracker',
+            icon: PiUsersFourDuotone,
+          },
+        ]
       : []),
 
     {
@@ -66,9 +63,36 @@ export const getSidebarItems = () => {
     },
     {
       id: 9,
-      path: 'leave-management',   // adjust the route as per your app
+      path: 'leave-management', 
       title: 'Attendance Regularization',
-      icon: PiUsersFourDuotone,   // you can replace with a different icon
+      icon: PiUsersFourDuotone, 
+    },
+     {
+      id: 10,
+      path: 'branches',
+      title: 'Branches',
+      icon: PiBuildingsDuotone,
+    },
+
+    // 👇 New Calendar item added here
+    {
+      id: 11,
+      path: 'calendar', // Adjust the route as per your app
+      title: 'Calendar',
+      icon: PiCalendarDuotone, // <-- Calendar Icon
+    },
+
+   {
+      id: 12,
+      path: 'Holidays', // Adjust the route as per your app
+      title: 'Holidays',
+      icon: PiCalendarDuotone, 
+    },
+     {
+      id: 13,
+      path: 'fuel-rates',
+      title: 'Fuel Rates',
+      icon: PiCalendarDuotone, // Import this from react-icons/pi
     },
   ];
 };

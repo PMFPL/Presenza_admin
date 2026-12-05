@@ -16,6 +16,13 @@ const RequestedExpanseList = lazy(() => import("./pages/expanse/page/Expanse"));
 const UserTracker = lazy(() => import("./pages/user_Tracking/page/Tracker"));
 const KRAManahement = lazy(() => import("./pages/kra-management/page/KRAManagement"));
 const LeaveManagement = lazy(() => import("./pages/LeaveManagement/LeaveManagement"));
+const Branches = lazy(() => import("./pages/branches/Branches"));
+const Calendar = lazy(() => import("./pages/calendar/Calendar"));
+const Holidays = lazy(() => import("./pages/holidays/Holidays"));
+const FuelRates = lazy(() => import("./pages/fuelRates/FuelRates"));
+
+
+
 function App() {
   const [role, setRole] = useState(localStorage.getItem("Role"));
 
@@ -74,7 +81,12 @@ function App() {
               {role === "CEO" && (
                 <Route path="user_tracker" element={<UserTracker />} />
               )}
+              <Route path="branches" element={<Branches />} />
+              <Route path="calendar" element={<Calendar />} />
+               <Route path="holidays" element={<Holidays />} />
+              <Route path="fuel-rates" element={<FuelRates />} />
             </Route>
+            
           </Routes>
         </Router>
       </Suspense>

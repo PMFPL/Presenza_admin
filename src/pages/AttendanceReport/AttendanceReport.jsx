@@ -1,5 +1,3 @@
-
-
 // File: src\pages\AttendanceReport\AttendanceReport.jsx
 
 import Loading from "../../components/common/Loading";
@@ -10,6 +8,8 @@ import {
   getAttendanceReportColumns,
   getEffectiveAttendanceStatus,
   computeAttendanceSummary,
+  shouldShowTimes,
+  getTimeText,
 } from "./data/AttendanceReportColumns";
 import { useMemo, useState, useEffect } from "react";
 import { Download, FileSpreadsheet, FileText } from "lucide-react";
@@ -220,13 +220,15 @@ const AttendanceReport = () => {
         "Department": emp.department?.name || "-"
       };
 
-      // For each day, use the formatted date as the column header
+      // For each day, ONE column: status + In Time / Out Time in the same cell
+      // e.g. "Present (In Time: 09:30 | Out Time: --)"
+      // A missing in time or out time is always shown as "--".
       days.forEach(dayInfo => {
         const dateHeader = formatDateHeader(dayInfo.date);
         const record = emp.attendance?.find(r => r.date === dayInfo.date);
         if (record) {
-          // ✅ FIX: Use the effective status so PRESENT-with-short-leave
-          //    days are exported as "Short Leave", matching the UI.
+          // Use the effective status so PRESENT-with-short-leave
+          // days are exported as "Short Leave", matching the UI.
           const status = getEffectiveAttendanceStatus(record);
           let label = "-";
           switch(status) {
@@ -239,13 +241,19 @@ const AttendanceReport = () => {
             case "SHORT_LEAVE": label = "Short Leave"; break;
             default: label = "-";
           }
+
+          // Append In Time / Out Time using the same rules as the UI table
+          if (label !== "-" && shouldShowTimes(record, status)) {
+            label = `${label} (${getTimeText(record)})`;
+          }
+
           row[dateHeader] = label;
         } else {
           row[dateHeader] = "-";
         }
       });
 
-      // ✅ FIX: Compute summary from attendance records using the SAME 
+      // Compute summary from attendance records using the SAME
       // effective status logic so the export totals match the UI.
       const summary = computeAttendanceSummary(emp.attendance);
 
@@ -357,8 +365,9 @@ const AttendanceReport = () => {
       const headers = Object.keys(exportRows[headerRowIndex] || {});
 
       // Convert to array of arrays
+      // (use ?? so numeric 0 values, e.g. summary counts, are kept)
       const rowsArray = exportRows.map(row => {
-        return headers.map(key => row[key] || "");
+        return headers.map(key => row[key] ?? "");
       });
 
       const dateRangeStr = `${rangeFromDate}_to_${rangeToDate}`;
@@ -384,10 +393,10 @@ const AttendanceReport = () => {
       } else {
         const wb = XLSX.utils.book_new();
         const ws = XLSX.utils.aoa_to_sheet(rowsArray);
-        const colWidths = headers.map((key) => ({
+        const colWidths = headers.map((key, colIdx) => ({
           wch: Math.max(
             key.length,
-            ...rowsArray.map(row => String(row[headers.indexOf(key)] || "").length)
+            ...rowsArray.map(row => String(row[colIdx] ?? "").length)
           ) + 2
         }));
         ws['!cols'] = colWidths;
@@ -554,9 +563,22 @@ const AttendanceReport = () => {
               <span className="px-2 py-1 rounded text-xs font-medium bg-cyan-500/20 text-cyan-400 w-8 text-center">SL</span>
               <span className="text-gray-300 text-sm">Short Leave</span>
             </div>
-             <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <span className="px-2 py-1 rounded text-xs font-medium bg-orange-500/20 text-orange-400 w-8 text-center">NA</span>
               <span className="text-gray-300 text-sm">Not Punched Out</span>
+            </div>
+            {/* Time legend */}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-green-300/80">In Time: HH:MM</span>
+              <span className="text-gray-300 text-sm">Arrival</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-red-300/80">Out Time: HH:MM</span>
+              <span className="text-gray-300 text-sm">Departure</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-gray-300">--</span>
+              <span className="text-gray-300 text-sm">Not punched</span>
             </div>
           </div>
 
