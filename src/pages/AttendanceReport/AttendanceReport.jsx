@@ -12,7 +12,7 @@ import {
   getTimeText,
 } from "./data/AttendanceReportColumns";
 import { useMemo, useState, useEffect } from "react";
-import { Download, FileSpreadsheet, FileText } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, ChevronDown } from "lucide-react";
 import * as XLSX from 'xlsx';
 import { getRequest } from "../../services/api/APIMethodCaller";
 
@@ -103,6 +103,9 @@ const AttendanceReport = () => {
   const [rangeReportData, setRangeReportData] = useState([]);
   const [rangeMonthDays, setRangeMonthDays] = useState([]);
 
+  // 👇 NEW: Department filter state
+  const [departmentFilter, setDepartmentFilter] = useState("");
+
   // Fetch data when range changes
   useEffect(() => {
     if (rangeFromDate && rangeToDate) {
@@ -173,17 +176,48 @@ const AttendanceReport = () => {
     }
   };
 
+  // 👇 NEW: Extract unique departments for the filter dropdown
+  const departments = useMemo(() => {
+    if (!rangeReportData || rangeReportData.length === 0) return [];
+    const depts = rangeReportData.map(emp => {
+      if (!emp.department) return null;
+      if (typeof emp.department === 'object') {
+        return emp.department.name || emp.department.departmentName;
+      }
+      return emp.department;
+    }).filter(Boolean);
+    return [...new Set(depts)].sort();
+  }, [rangeReportData]);
 
-  // The data to display (filtered by search)
+  // The data to display (filtered by search & department)
   const filteredData = useMemo(() => {
-    if (!searchEmpId || !searchEmpId.trim()) return rangeReportData;
-    const search = searchEmpId.trim().toLowerCase();
-    return rangeReportData.filter(emp => {
-      const code = emp.employeeCode?.toLowerCase() || '';
-      const name = emp.fullName?.toLowerCase() || '';
-      return code.includes(search) || name.includes(search);
-    });
-  }, [rangeReportData, searchEmpId]);
+    let result = rangeReportData;
+
+    // 1. Search Filter
+    if (searchEmpId && searchEmpId.trim()) {
+      const search = searchEmpId.trim().toLowerCase();
+      result = result.filter(emp => {
+        const code = emp.employeeCode?.toLowerCase() || '';
+        const name = emp.fullName?.toLowerCase() || '';
+        return code.includes(search) || name.includes(search);
+      });
+    }
+
+    // 2. Department Filter
+    if (departmentFilter) {
+      result = result.filter(emp => {
+        let deptName = '';
+        if (emp.department) {
+          deptName = typeof emp.department === 'object' 
+            ? (emp.department.name || emp.department.departmentName || '') 
+            : emp.department;
+        }
+        return deptName === departmentFilter;
+      });
+    }
+
+    return result;
+  }, [rangeReportData, searchEmpId, departmentFilter]);
 
   // Columns based on rangeMonthDays
   const columns = useMemo(
@@ -486,17 +520,36 @@ const AttendanceReport = () => {
             </div>
           </div>
 
-          {/* ---------- Filters: Search (left) + Range (right, single row) ---------- */}
+          {/* ---------- Filters: Search & Dept (left) + Range (right, single row) ---------- */}
           <div className="flex justify-between items-center px-6 flex-wrap gap-4">
-            {/* Left: Search */}
-            <div className="w-64">
-              <input
-                type="text"
-                placeholder="Search by Emp Id or Name"
-                value={searchEmpId}
-                onChange={(e) => setSearchEmpId(e.target.value)}
-                className="w-full px-4 py-2 text-white border border-gray-300 rounded-lg outline-none bg-transparent"
-              />
+            {/* Left: Search & Department Filter */}
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="w-64">
+                <input
+                  type="text"
+                  placeholder="Search by Emp Id or Name"
+                  value={searchEmpId}
+                  onChange={(e) => setSearchEmpId(e.target.value)}
+                  className="w-full px-4 py-2 text-sm text-white border border-gray-300 rounded-lg outline-none bg-transparent"
+                />
+              </div>
+              
+              {/* 👇 UPDATED: Department Dropdown with smaller text */}
+              <div className="relative">
+                <select
+                  value={departmentFilter}
+                  onChange={(e) => setDepartmentFilter(e.target.value)}
+                  className="px-3 py-2 text-sm rounded-lg bg-white/5 text-white border border-white/20 outline-none focus:ring-2 focus:ring-[#ff6b35] min-w-[160px] appearance-none cursor-pointer"
+                >
+                  <option value="" className="text-black text-sm">All Departments</option>
+                  {departments.map((dept) => (
+                    <option key={dept} value={dept} className="text-black text-sm">
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40 pointer-events-none" />
+              </div>
             </div>
 
             {/* Right: From/To date pickers */}
@@ -506,14 +559,14 @@ const AttendanceReport = () => {
                 type="date"
                 value={rangeFromDate}
                 onChange={(e) => setRangeFromDate(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-white/5 text-white border border-white/20 outline-none focus:ring-2 focus:ring-[#ff6b35]"
+                className="px-3 py-2 text-sm rounded-lg bg-white/5 text-white border border-white/20 outline-none focus:ring-2 focus:ring-[#ff6b35]"
               />
               <span className="text-gray-400 text-sm">To:</span>
               <input
                 type="date"
                 value={rangeToDate}
                 onChange={(e) => setRangeToDate(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-white/5 text-white border border-white/20 outline-none focus:ring-2 focus:ring-[#ff6b35]"
+                className="px-3 py-2 text-sm rounded-lg bg-white/5 text-white border border-white/20 outline-none focus:ring-2 focus:ring-[#ff6b35]"
               />
             </div>
           </div>

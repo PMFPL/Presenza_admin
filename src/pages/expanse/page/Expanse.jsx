@@ -32,14 +32,52 @@ function RequestedExpanseList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedExpense, setSelectedExpense] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
+  
+  // 👇 NEW LOCAL FILTER STATES
+  const [departmentFilter, setDepartmentFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
 
-  // ---- Client-side search on top of the hook's filtered list ----
+  // ---- Helpers for row display ----
+  const getEmployeeName = (row) => {
+    if (!row.employee) return 'Unknown';
+    return (
+      row.employee.fullName ||
+      row.employee.name ||
+      row.employee.email?.split('@')[0] ||
+      'Unknown'
+    );
+  };
+
+  const getEmployeeCode = (row) => {
+    if (!row.employee) return '';
+    return row.employee.employeeCode || row.employee.empCode || row.employee.code || '';
+  };
+
+  const getDepartment = (row) => {
+    if (!row.employee) return '-';
+    if (row.employee.department) {
+      if (typeof row.employee.department === 'object') {
+        return row.employee.department.name || row.employee.department.departmentName || '-';
+      }
+      if (typeof row.employee.department === 'string') return row.employee.department;
+    }
+    return row.employee.departmentName || row.employee.dept || '-';
+  };
+
+  // 👇 EXTRACT UNIQUE DEPARTMENTS FOR THE DROPDOWN
+  const departments = useMemo(() => {
+    if (!filteredExpanseList || !Array.isArray(filteredExpanseList)) return [];
+    const depts = filteredExpanseList.map((item) => getDepartment(item));
+    return [...new Set(depts)].filter((d) => d && d !== '-').sort();
+  }, [filteredExpanseList]);
+
+  // ---- Client-side combined filters (Search + Dept + Date) ----
   const finalList = useMemo(() => {
     const list = filteredExpanseList || [];
     const search = searchTerm.toLowerCase().trim();
-    if (!search) return list;
 
     return list.filter((item) => {
+      // 1. Search Filter
       const code = (
         item?.employeeCode ||
         item?.employeeId?.employeeCode ||
@@ -56,14 +94,21 @@ function RequestedExpanseList() {
 
       const email = (item?.employee?.email || '').toLowerCase();
 
-      return code.includes(search) || name.includes(search) || email.includes(search);
+      const matchesSearch = !search || code.includes(search) || name.includes(search) || email.includes(search);
+
+      // 2. Department Filter
+      const itemDept = getDepartment(item);
+      const matchesDept = !departmentFilter || itemDept === departmentFilter;
+
+      // 3. Date Filter (using createdAt)
+      const itemDate = item.createdAt ? item.createdAt.split('T')[0] : '';
+      const matchesDate = !dateFilter || itemDate === dateFilter;
+
+      return matchesSearch && matchesDept && matchesDate;
     });
-  }, [filteredExpanseList, searchTerm]);
+  }, [filteredExpanseList, searchTerm, departmentFilter, dateFilter]);
 
   // ---- Calculate reimbursement amount ----
-  // ✅ Prefer API's selfPaidAmount ONLY when it is a positive number.
-  // API sometimes returns 0 even though SELF-paid expenses exist (see travel=77 case),
-  // so we treat 0 as "not provided" and fall back to manual computation.
   const calculateReimbursement = (row) => {
     // 1️⃣ Preferred: API-provided selfPaidAmount (only if > 0)
     if (
@@ -77,7 +122,6 @@ function RequestedExpanseList() {
     // 2️⃣ Fallback: sum SELF-paid amounts from expenses + miscItems
     let total = 0;
 
-    // Add SELF-paid items from expenses
     if (row?.expenses && typeof row.expenses === 'object') {
       Object.values(row.expenses).forEach((expense) => {
         if (
@@ -89,7 +133,6 @@ function RequestedExpanseList() {
       });
     }
 
-    // Add SELF-paid items from miscItems
     if (Array.isArray(row?.miscItems)) {
       row.miscItems.forEach((item) => {
         if (
@@ -123,33 +166,6 @@ function RequestedExpanseList() {
   const closeDetailModal = () => {
     setShowDetailModal(false);
     setSelectedExpense(null);
-  };
-
-  // ---- Helpers for row display ----
-  const getEmployeeName = (row) => {
-    if (!row.employee) return 'Unknown';
-    return (
-      row.employee.fullName ||
-      row.employee.name ||
-      row.employee.email?.split('@')[0] ||
-      'Unknown'
-    );
-  };
-
-  const getEmployeeCode = (row) => {
-    if (!row.employee) return '';
-    return row.employee.employeeCode || row.employee.empCode || row.employee.code || '';
-  };
-
-  const getDepartment = (row) => {
-    if (!row.employee) return '-';
-    if (row.employee.department) {
-      if (typeof row.employee.department === 'object') {
-        return row.employee.department.name || row.employee.department.departmentName || '-';
-      }
-      if (typeof row.employee.department === 'string') return row.employee.department;
-    }
-    return row.employee.departmentName || row.employee.dept || '-';
   };
 
   const getStatusBadge = (status) => {
@@ -200,6 +216,33 @@ function RequestedExpanseList() {
             </div>
 
             <div className="flex items-center gap-3 flex-wrap">
+              
+              {/* 👇 NEW DEPARTMENT FILTER */}
+              <div className="relative min-w-[150px]">
+                <select
+                  value={departmentFilter}
+                  onChange={(e) => setDepartmentFilter(e.target.value)}
+                  className="w-full appearance-none bg-white/5 text-white border border-white/10 rounded-xl pl-4 pr-10 py-2.5 focus:outline-none focus:border-[#4EA1FF]/50 focus:bg-white/10 transition-colors duration-200 text-sm cursor-pointer"
+                >
+                  <option value="" className="text-black">All Departments</option>
+                  {departments.map((dept) => (
+                    <option key={dept} value={dept} className="text-black">
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40 pointer-events-none" />
+              </div>
+
+              {/* 👇 NEW DATE FILTER */}
+              <input
+                type="date"
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+                className="bg-white/5 text-white border border-white/10 rounded-xl px-4 py-2.5 focus:outline-none focus:border-[#4EA1FF]/50 focus:bg-white/10 transition-colors duration-200 text-sm min-w-[160px]"
+                style={{ colorScheme: 'dark' }} // Ensures the calendar icon is visible on dark bg
+              />
+
               {/* Status filter */}
               <div className="relative min-w-[160px]">
                 <select
@@ -227,7 +270,6 @@ function RequestedExpanseList() {
           </div>
 
           {/* ---------------- Table Container ---------------- */}
-          {/* ✅ Background now matches Attendance.jsx */}
           <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-sm border border-white/20 rounded-xl shadow-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full">

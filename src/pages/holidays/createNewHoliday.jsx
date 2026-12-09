@@ -10,8 +10,7 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
     const [formData, setFormData] = useState({
         name: '',
         date: '',
-        type: 'PUBLIC',
-        calendarId: '',
+        calendarIds: [], // 👈 Array for multiple selections
         description: '',
         isActive: true,
     });
@@ -21,10 +20,8 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
         if (selectedHoliday) {
             setFormData({
                 name: selectedHoliday.name || '',
-                // Extract just the YYYY-MM-DD part for the HTML date input
                 date: selectedHoliday.date ? selectedHoliday.date.split('T')[0] : '',
-                type: selectedHoliday.type || 'PUBLIC',
-                calendarId: selectedHoliday.calendarId || '',
+                calendarIds: selectedHoliday.calendarId ? [selectedHoliday.calendarId] : [],
                 description: selectedHoliday.description || '',
                 isActive: selectedHoliday.isActive ?? true,
             });
@@ -39,9 +36,28 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
         }));
     };
 
+    // 👇 Multi-select toggle logic for calendars
+    const handleCalendarToggle = (id) => {
+        setFormData((prev) => {
+            const isSelected = prev.calendarIds.includes(id);
+            return {
+                ...prev,
+                calendarIds: isSelected
+                    ? prev.calendarIds.filter((cId) => cId !== id)
+                    : [...prev.calendarIds, id],
+            };
+        });
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setErrorMsg('');
+        
+        if (formData.calendarIds.length === 0) {
+            setErrorMsg('Please select at least one calendar.');
+            return;
+        }
+
         setLoading(true);
 
         try {
@@ -78,7 +94,7 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
                 </div>
 
                 {/* Form */}
-                <form onSubmit={handleSubmit} className="p-6 space-y-4">
+                <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
 
                     {errorMsg && (
                         <div className="p-3 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg">
@@ -86,6 +102,7 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
                         </div>
                     )}
 
+                    {/* Holiday Name */}
                     <div className="space-y-1.5">
                         <label className="text-white/60 text-xs font-medium uppercase">Holiday Name *</label>
                         <input
@@ -98,53 +115,46 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
                         />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                            <label className="text-white/60 text-xs font-medium uppercase">Date *</label>
-                            <input
-                                required
-                                type="date"
-                                name="date"
-                                value={formData.date}
-                                onChange={handleChange}
-                                className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
-                            />
-                        </div>
-
-                        <div className="space-y-1.5">
-                            <label className="text-white/60 text-xs font-medium uppercase">Type *</label>
-                            <select
-                                required
-                                name="type"
-                                value={formData.type}
-                                onChange={handleChange}
-                                className="w-full px-4 py-2.5 text-white bg-[#1a2d4a] border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
-                            >
-                                <option value="PUBLIC" className="bg-[#1a2d4a] text-white">PUBLIC</option>
-                                <option value="PRIVATE" className="bg-[#1a2d4a] text-white">PRIVATE</option>
-                                <option value="RESTRICTED" className="bg-[#1a2d4a] text-white">RESTRICTED</option>
-                            </select>
-                        </div>
-                    </div>
-
+                    {/* Date (Full Width) */}
                     <div className="space-y-1.5">
-                        <label className="text-white/60 text-xs font-medium uppercase">Assign to Calendar *</label>
-                        <select
+                        <label className="text-white/60 text-xs font-medium uppercase">Date *</label>
+                        <input
                             required
-                            name="calendarId"
-                            value={formData.calendarId}
+                            type="date"
+                            name="date"
+                            value={formData.date}
                             onChange={handleChange}
-                            className="w-full px-4 py-2.5 text-white bg-[#1a2d4a] border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
-                        >
-                            <option value="" disabled className="bg-[#1a2d4a] text-gray-400">Select a Holiday Calendar</option>
-                            {calendars.map((cal) => (
-                                <option key={cal._id || cal.id} value={cal._id || cal.id} className="bg-[#1a2d4a] text-white">
-                                    {cal.name} ({cal.year})
-                                </option>
-                            ))}
-                        </select>
+                            className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
+                        />
                     </div>
 
+                    {/* 👇 MULTI-SELECT CALENDARS (Replaces the old Type & single Select) */}
+                    <div className="space-y-1.5">
+                        <label className="text-white/60 text-xs font-medium uppercase">Assign to Calendars *</label>
+                        <div className="max-h-[150px] overflow-y-auto space-y-2 p-3 bg-white/5 border border-white/10 rounded-xl">
+                            {calendars.map((cal) => (
+                                <label key={cal._id || cal.id} className="flex items-center gap-3 cursor-pointer p-1 hover:bg-white/5 rounded transition-colors">
+                                    <input
+                                        type="checkbox"
+                                        checked={formData.calendarIds.includes(cal._id || cal.id)}
+                                        onChange={() => handleCalendarToggle(cal._id || cal.id)}
+                                        disabled={isEditMode && !formData.calendarIds.includes(cal._id || cal.id)}
+                                        className="w-4 h-4 accent-[#ff6b35] rounded disabled:opacity-50 cursor-pointer"
+                                    />
+                                    <span className="text-sm text-white/80 select-none">
+                                        {cal.name} ({cal.year})
+                                    </span>
+                                </label>
+                            ))}
+                        </div>
+                        {isEditMode && (
+                            <p className="text-xs text-yellow-400/80 mt-1">
+                                Note: Editing only updates the currently assigned calendar.
+                            </p>
+                        )}
+                    </div>
+
+                    {/* Description */}
                     <div className="space-y-1.5">
                         <label className="text-white/60 text-xs font-medium uppercase">Description</label>
                         <textarea
@@ -157,6 +167,7 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
                         />
                     </div>
 
+                    {/* Active Checkbox */}
                     <label className="flex items-center gap-3 pt-2 cursor-pointer">
                         <input
                             type="checkbox"

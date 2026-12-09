@@ -40,7 +40,8 @@ export default function CreateNewFuelRate({ close, onSaved, createFuelRate, upda
 
     try {
       if (isEdit) {
-        await updateFuelRate(selectedRate.stateName, formData);
+        // 👈 Pass the current ID so it can exclude itself during duplicate check
+        await updateFuelRate(selectedRate.stateName, formData, selectedRate._id || selectedRate.id);
       } else {
         await createFuelRate(formData);
       }
@@ -88,9 +89,8 @@ export default function CreateNewFuelRate({ close, onSaved, createFuelRate, upda
                 name="stateName"
                 value={formData.stateName}
                 onChange={handleChange}
-                disabled={isEdit} // Usually shouldn't change the primary identifier on edit
                 placeholder="e.g. Maharashtra"
-                className="w-full px-4 py-2.5 text-white placeholder-white/30 bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full px-4 py-2.5 text-white placeholder-white/30 bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
               />
             </div>
             <div className="space-y-1.5">
@@ -100,9 +100,9 @@ export default function CreateNewFuelRate({ close, onSaved, createFuelRate, upda
                 name="stateCode"
                 value={formData.stateCode}
                 onChange={handleChange}
-                disabled={isEdit}
+                maxLength={2}
                 placeholder="e.g. MH"
-                className="w-full px-4 py-2.5 text-white placeholder-white/30 bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed uppercase"
+                className="w-full px-4 py-2.5 text-white placeholder-white/30 bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200 uppercase"
               />
             </div>
           </div>

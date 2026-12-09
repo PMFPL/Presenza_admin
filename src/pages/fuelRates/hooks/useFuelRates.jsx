@@ -41,9 +41,24 @@ export default function useFuelRates() {
 
   // Create Fuel Rate API (Bulk endpoint with single item array)
   const createFuelRate = async (formData) => {
+    // 👇 DUPLICATE VALIDATION
+    const isNameDuplicate = fuelRates.some(
+      (r) => (r.stateName || '').trim().toLowerCase() === formData.stateName.trim().toLowerCase()
+    );
+    const isCodeDuplicate = fuelRates.some(
+      (r) => (r.stateCode || '').trim().toLowerCase() === formData.stateCode.trim().toLowerCase()
+    );
+
+    if (isNameDuplicate) {
+      throw new Error(`State Name "${formData.stateName}" already exists.`);
+    }
+    if (isCodeDuplicate) {
+      throw new Error(`State Code "${formData.stateCode}" already exists.`);
+    }
+
     const payload = [{
-      stateName: formData.stateName,
-      stateCode: formData.stateCode,
+      stateName: formData.stateName.trim(),
+      stateCode: formData.stateCode.trim(),
       revisedRateFourWheeler: parseFloat(formData.revisedRateFourWheeler),
       revisedTwoWheeler: parseFloat(formData.revisedTwoWheeler)
     }];
@@ -56,15 +71,34 @@ export default function useFuelRates() {
   };
 
   // Update Fuel Rate API
-  const updateFuelRate = async (stateName, formData) => {
+  const updateFuelRate = async (originalStateName, formData, currentId) => {
+    // 👇 DUPLICATE VALIDATION (Excluding the current item being edited)
+    const isNameDuplicate = fuelRates.some(
+      (r) => 
+        (r._id || r.id) !== currentId && 
+        (r.stateName || '').trim().toLowerCase() === formData.stateName.trim().toLowerCase()
+    );
+    const isCodeDuplicate = fuelRates.some(
+      (r) => 
+        (r._id || r.id) !== currentId && 
+        (r.stateCode || '').trim().toLowerCase() === formData.stateCode.trim().toLowerCase()
+    );
+
+    if (isNameDuplicate) {
+      throw new Error(`State Name "${formData.stateName}" already exists.`);
+    }
+    if (isCodeDuplicate) {
+      throw new Error(`State Code "${formData.stateCode}" already exists.`);
+    }
+
     const payload = {
-      stateName: formData.stateName,
-      stateCode: formData.stateCode,
+      stateName: formData.stateName.trim(),
+      stateCode: formData.stateCode.trim(),
       revisedRateFourWheeler: parseFloat(formData.revisedRateFourWheeler),
       revisedTwoWheeler: parseFloat(formData.revisedTwoWheeler)
     };
 
-    const response = await apiPut(`/fuel-rates/${stateName}`, payload);
+    const response = await apiPut(`/fuel-rates/${originalStateName}`, payload);
     if (!response.success) {
       throw new Error(response.error || 'Failed to update fuel rate');
     }
@@ -123,7 +157,7 @@ export default function useFuelRates() {
   // Table Columns
   const columns = [
     {
-      header: 'S No', // 👈 Added Serial Number Column
+      header: 'S No',
       render: (row, index) => (
         <span className="text-white/60 font-mono text-sm">
           {index + 1}

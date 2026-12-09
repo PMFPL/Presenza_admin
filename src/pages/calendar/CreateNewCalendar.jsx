@@ -10,17 +10,22 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
     const [formData, setFormData] = useState({
         name: '',
         year: new Date().getFullYear(),
-        office: '',
+        officeIds: [], // 👈 Array for multiple selections
         isActive: true,
     });
 
     // 👇 Pre-fill form data if editing
     useEffect(() => {
         if (selectedCalendar) {
+            // Handle both legacy single string office and new array office
+            const existingOffices = Array.isArray(selectedCalendar.office)
+                ? selectedCalendar.office
+                : selectedCalendar.office ? [selectedCalendar.office] : [];
+
             setFormData({
                 name: selectedCalendar.name || '',
                 year: selectedCalendar.year || new Date().getFullYear(),
-                office: selectedCalendar.office || '',
+                officeIds: existingOffices,
                 isActive: selectedCalendar.isActive ?? true,
             });
         }
@@ -34,9 +39,28 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
         }));
     };
 
+    // 👇 Multi-select toggle logic for offices
+    const handleOfficeToggle = (id) => {
+        setFormData((prev) => {
+            const isSelected = prev.officeIds.includes(id);
+            return {
+                ...prev,
+                officeIds: isSelected
+                    ? prev.officeIds.filter((oId) => oId !== id)
+                    : [...prev.officeIds, id],
+            };
+        });
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setErrorMsg('');
+        
+        if (formData.officeIds.length === 0) {
+            setErrorMsg('Please select at least one office.');
+            return;
+        }
+
         setLoading(true);
 
         try {
@@ -47,7 +71,14 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
             }
             onSaved();
         } catch (error) {
-            setErrorMsg(error.message || 'Failed to save calendar');
+            console.error("API Error:", error);
+            
+            let errorMessage = error.message || 'Failed to save calendar';
+            if (errorMessage.includes('E11000') || errorMessage.includes('duplicate key error')) {
+                errorMessage = `A calendar for this Office and Year (${formData.year}) already exists.`;
+            }
+
+            setErrorMsg(errorMessage);
         } finally {
             setLoading(false);
         }
@@ -64,7 +95,7 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
                             <CalendarIcon size={18} className="text-[#ff6b35]" />
                         </div>
                         <h2 className="text-white text-lg font-semibold">
-                            {isEditMode ? 'Edit Holiday Calendar' : 'Create Holiday Calendar'}
+                            {isEditMode ? 'Edit Calendar' : 'Create Calendar'}
                         </h2>
                     </div>
                     <button onClick={close} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 transition-all">
@@ -73,7 +104,7 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
                 </div>
 
                 {/* Form */}
-                <form onSubmit={handleSubmit} className="p-6 space-y-4">
+                <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
 
                     {errorMsg && (
                         <div className="p-3 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg">
@@ -93,39 +124,35 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
                         />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                            <label className="text-white/60 text-xs font-medium uppercase">Year *</label>
-                            <input
-                                required
-                                type="number"
-                                name="year"
-                                value={formData.year}
-                                onChange={handleChange}
-                                className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
-                            />
-                        </div>
+                    <div className="space-y-1.5">
+                        <label className="text-white/60 text-xs font-medium uppercase">Year *</label>
+                        <input
+                            required
+                            type="number"
+                            name="year"
+                            value={formData.year}
+                            onChange={handleChange}
+                            className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
+                        />
+                    </div>
 
-                        <div className="space-y-1.5">
-                            <label className="text-white/60 text-xs font-medium uppercase">Office / Branch *</label>
-                            <select
-                                required
-                                name="office"
-                                value={formData.office}
-                                onChange={handleChange}
-                                className="w-full px-4 py-2.5 text-white bg-[#1a2d4a] border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
-                            >
-                                <option value="" disabled className="bg-[#1a2d4a] text-gray-400">Select an office</option>
-                                {offices.map((off) => (
-                                    <option 
-                                        key={off._id || off.id} 
-                                        value={off._id || off.id} 
-                                        className="bg-[#1a2d4a] text-white"
-                                    >
+                    {/* 👇 MULTI-SELECT OFFICES */}
+                    <div className="space-y-1.5">
+                        <label className="text-white/60 text-xs font-medium uppercase">Assign to Offices *</label>
+                        <div className="max-h-[150px] overflow-y-auto space-y-2 p-3 bg-white/5 border border-white/10 rounded-xl">
+                            {offices.map((off) => (
+                                <label key={off._id || off.id} className="flex items-center gap-3 cursor-pointer p-1 hover:bg-white/5 rounded transition-colors">
+                                    <input
+                                        type="checkbox"
+                                        checked={formData.officeIds.includes(off._id || off.id)}
+                                        onChange={() => handleOfficeToggle(off._id || off.id)}
+                                        className="w-4 h-4 accent-[#ff6b35] rounded cursor-pointer"
+                                    />
+                                    <span className="text-sm text-white/80 select-none">
                                         {off.name}
-                                    </option>
-                                ))}
-                            </select>
+                                    </span>
+                                </label>
+                            ))}
                         </div>
                     </div>
 

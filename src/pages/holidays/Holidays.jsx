@@ -10,12 +10,12 @@ export default function Holidays() {
         loading, error,
         filteredHolidayList,
         searchTerm, setSearchTerm,
-        typeFilter, setTypeFilter, typeOptions,
+        // 👇 REMOVED: typeFilter, setTypeFilter, typeOptions (as requested)
         isHolidayModalOpen,
-        selectedHoliday, // 👈 Destructure selectedHoliday
+        selectedHoliday, 
         handleAddHoliday, closeHolidayModal, onSaved,
         createHoliday, 
-        updateHoliday, // 👈 Destructure updateHoliday
+        updateHoliday, 
         calendars, columns
     } = useHolidays();
 
@@ -91,17 +91,7 @@ export default function Holidays() {
                                 {/* Filters + Add Button */}
                                 <div className="flex flex-wrap items-center gap-3">
 
-                                    {/* Type Filter */}
-                                    <select
-                                        value={typeFilter}
-                                        onChange={(e) => setTypeFilter(e.target.value)}
-                                        className="px-4 py-2.5 rounded-xl bg-white/5 text-white border border-white/10 outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200 min-w-[140px]"
-                                    >
-                                        <option value="" className="text-black">All Types</option>
-                                        {typeOptions.map((type) => (
-                                            <option key={type} value={type} className="text-black">{type}</option>
-                                        ))}
-                                    </select>
+                                    {/* 👇 REMOVED: Type Filter Dropdown (as requested) */}
 
                                     <span className="text-white/40 text-sm font-mono bg-white/5 px-3 py-2 rounded-xl">
                                         {safeList.length} records
@@ -132,9 +122,9 @@ export default function Holidays() {
                     close={closeHolidayModal}
                     onSaved={onSaved}
                     createHoliday={createHoliday}
-                    updateHoliday={updateHoliday} // 👈 Pass updateHoliday
+                    updateHoliday={updateHoliday} 
                     calendars={calendars}
-                    selectedHoliday={selectedHoliday} // 👈 Pass selectedHoliday for edit mode
+                    selectedHoliday={selectedHoliday} 
                 />
             )}
         </>

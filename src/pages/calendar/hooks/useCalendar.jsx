@@ -24,7 +24,6 @@ export default function useCalendar() {
       setLoading(true);
       setError(null);
       
-      // Fetch both calendars and offices in parallel
       const [calendarRes, officeRes] = await Promise.all([
         apiGet('/calendar'),
         apiGet('/office')
@@ -53,36 +52,78 @@ export default function useCalendar() {
     fetchData();
   }, []);
 
-  // Create Calendar API
+  // 👇 Create Calendar API (Sends office as an array)
   const createCalendar = async (formData) => {
+    // Check for duplicates across selected offices
+    const isDuplicate = calendars.some((c) => {
+      if (parseInt(c.year) !== parseInt(formData.year)) return false;
+      const existingOffices = Array.isArray(c.office) ? c.office : [c.office];
+      return formData.officeIds.some(id => existingOffices.includes(id));
+    });
+
+    if (isDuplicate) {
+      throw new Error(`A calendar for this Year (${formData.year}) and one of the selected Offices already exists.`);
+    }
+
     const payload = {
       name: formData.name,
       year: parseInt(formData.year, 10),
-      office: formData.office, // This is the Office ID
+      offices: formData.officeIds, // 👈 Sending as an array
       isActive: formData.isActive
     };
 
-    const response = await apiPost('/calendar', payload);
-    if (!response.success) {
-      throw new Error(response.error || 'Failed to create calendar');
+    try {
+      const response = await apiPost('/calendar', payload);
+      if (!response.success) {
+        if (response.error && response.error.includes('E11000')) {
+          throw new Error(`A calendar for this Year (${formData.year}) and one of the selected Offices already exists.`);
+        }
+        throw new Error(response.error || 'Failed to create calendar');
+      }
+      return response.data;
+    } catch (err) {
+      if (err.message && err.message.includes('E11000')) {
+        throw new Error(`A calendar for this Year (${formData.year}) and one of the selected Offices already exists.`);
+      }
+      throw err;
     }
-    return response.data;
   };
 
-  // Update Calendar API (PATCH)
+  // 👇 Update Calendar API (PATCH)
   const updateCalendar = async (id, formData) => {
+    const isDuplicate = calendars.some((c) => {
+      if ((c._id || c.id) === id) return false;
+      if (parseInt(c.year) !== parseInt(formData.year)) return false;
+      const existingOffices = Array.isArray(c.office) ? c.office : [c.office];
+      return formData.officeIds.some(oId => existingOffices.includes(oId));
+    });
+
+    if (isDuplicate) {
+      throw new Error(`A calendar for this Year (${formData.year}) and one of the selected Offices already exists.`);
+    }
+
     const payload = {
       name: formData.name,
       year: parseInt(formData.year, 10),
-      office: formData.office,
+      offices: formData.officeIds, // 👈 Sending as an array
       isActive: formData.isActive
     };
 
-    const response = await apiPatch(`/calendar/${id}`, payload);
-    if (!response.success) {
-      throw new Error(response.error || 'Failed to update calendar');
+    try {
+      const response = await apiPatch(`/calendar/${id}`, payload);
+      if (!response.success) {
+        if (response.error && response.error.includes('E11000')) {
+          throw new Error(`A calendar for this Year (${formData.year}) and one of the selected Offices already exists.`);
+        }
+        throw new Error(response.error || 'Failed to update calendar');   
+      }
+      return response.data;
+    } catch (err) {
+      if (err.message && err.message.includes('E11000')) {
+        throw new Error(`A calendar for this Year (${formData.year}) and one of the selected Offices already exists.`);
+      }
+      throw err;
     }
-    return response.data;
   };
 
   // Delete Calendar API (DELETE)
@@ -105,10 +146,18 @@ export default function useCalendar() {
     }
   };
 
-  // Helper to get Office Name from ID
-  const getOfficeName = (officeId) => {
-    const office = offices.find(o => o._id === officeId || o.id === officeId);
-    return office ? office.name : 'Unknown Office';
+  // 👇 Helper to handle rendering Office(s) whether string or array
+  const getOfficeNames = (officeId) => {
+    if (!officeId) return '—';
+    
+    const ids = Array.isArray(officeId) ? officeId : [officeId];
+    
+    const names = ids.map(id => {
+      const office = offices.find(o => o._id === id || o.id === id);
+      return office ? office.name : 'Unknown Office';
+    }).filter(name => name !== 'Unknown Office');
+
+    return names.length > 0 ? names.join(', ') : 'Unknown Office';
   };
 
   // Filter Logic
@@ -129,12 +178,12 @@ export default function useCalendar() {
 
   // Handlers
   const handleAddCalendar = () => {
-    setSelectedCalendar(null); // Clear selection for Create mode
+    setSelectedCalendar(null);
     setIsCalendarModalOpen(true);
   };
 
   const handleEditCalendar = (calendar) => {
-    setSelectedCalendar(calendar); // Set data for Edit mode
+    setSelectedCalendar(calendar);
     setIsCalendarModalOpen(true);
   };
 
@@ -154,7 +203,7 @@ export default function useCalendar() {
   // Table Columns
   const columns = [
     {
-      header: 'S No', // 👈 Added Serial Number Column
+      header: 'S No',
       render: (row, index) => (
         <span className="text-white/60 font-mono text-sm">
           {index + 1}
@@ -171,7 +220,7 @@ export default function useCalendar() {
     },
     {
       header: 'Office',
-      render: (row) => <span className="text-white/70">{getOfficeName(row.office)}</span>,
+      render: (row) => <span className="text-white/70 block max-w-[250px] truncate" title={getOfficeNames(row.office)}>{getOfficeNames(row.office)}</span>,
     },
     {
       header: 'Status',
@@ -188,9 +237,6 @@ export default function useCalendar() {
       header: 'Actions',
       render: (row) => (
         <div className="flex items-center gap-2 justify-center">
-          <button className="p-2 rounded-lg bg-white/5 hover:bg-green-500/20 text-green-300 transition-all" title="View Holidays">
-            <Eye size={15} />
-          </button>
           <button 
             onClick={() => handleEditCalendar(row)}
             className="p-2 rounded-lg bg-white/5 hover:bg-blue-500/20 text-blue-300 transition-all" 
