@@ -1,9 +1,10 @@
 :root {
   --sidebar-width: 250px;
-  --sidebar-bg: #1e293b;
+  --sidebar-bg: #032446; /* 👈 Dark blue matching the main page */
   --sidebar-text: #cbd5e1;
-  --sidebar-hover: #334155;
+  --sidebar-hover: #1a2d4a; /* Slightly lighter blue for hover effect */
   --sidebar-active: #3b82f6;
+  --main-bg: #0B1424; /* 👈 Dark blue matching the sidebar */
 }
 
 /* ---------- Fixed sidebar ---------- */
@@ -14,10 +15,11 @@
   width: var(--sidebar-width);
   height: 100vh;
   background: var(--sidebar-bg);
+  border-right: 1px solid rgba(255, 255, 255, 0.1); /* Added subtle border */
   color: var(--sidebar-text);
   display: flex;
   flex-direction: column;
-  overflow-y: auto; /* scrolls inside the sidebar if there are many items */
+  overflow-y: auto;
   z-index: 1000;
   transition: transform 0.3s ease;
 }
@@ -72,21 +74,22 @@
 .layout-main {
   margin-left: var(--sidebar-width);
   min-height: 100vh;
-  background: #f1f5f9;
+  background: var(--main-bg); /* 👈 Uses the dark blue variable */
 }
 
 .layout-topbar {
   display: none;
   align-items: center;
   padding: 12px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e2e8f0;
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .menu-btn {
   background: none;
   border: none;
   font-size: 24px;
+  color: #fff;
   cursor: pointer;
 }
 

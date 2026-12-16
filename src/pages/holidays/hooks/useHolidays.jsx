@@ -55,7 +55,7 @@ export default function useHolidays() {
         const plainDate = formData.date || null;
 
         // Check for duplicates 
-        const duplicates = formData.calendarIds.filter(calId => 
+        const duplicates = formData.calendarIds.filter(calId =>
             holidays.some(h => {
                 const existingIds = h.calendarIds || h.calendarId || [];
                 const idsArray = Array.isArray(existingIds) ? existingIds : [existingIds];
@@ -74,6 +74,7 @@ export default function useHolidays() {
             isActive: formData.isActive,
             calendarIds: formData.calendarIds
         };
+        console.log("payload=========>", payload);
 
         const response = await apiPost('/holidays', payload);
         if (!response.success) {
@@ -126,9 +127,9 @@ export default function useHolidays() {
     const getCalendarName = (row) => {
         const ids = row.calendarIds || row.calendarId;
         if (!ids) return '—';
-        
+
         const idsArray = Array.isArray(ids) ? ids : [ids];
-        
+
         const names = idsArray.map(id => {
             const cal = calendars.find(c => c._id === id || c.id === id);
             return cal ? cal.name : 'Unknown Calendar';
@@ -165,7 +166,7 @@ export default function useHolidays() {
 
     const onSaved = () => {
         closeHolidayModal();
-        fetchData(); 
+        fetchData();
     };
 
     // Table Columns
@@ -189,14 +190,21 @@ export default function useHolidays() {
         {
             header: 'Description',
             render: (row) => (
-                <span className="text-white/60 text-sm block max-w-[200px] truncate" title={row.description}>
-                    {row.description || '—'}
-                </span>
+                <div className="flex justify-center w-full">
+                    <span
+                        className="text-white/60 text-sm block max-w-[200px] truncate text-center"
+                        title={row.description}
+                    >
+                        {row.description || '—'}
+                    </span>
+                </div>
             ),
         },
         {
             header: 'Calendar',
-            render: (row) => <span className="text-white/70">{getCalendarName(row)}</span>,
+            // render: (row) => <span className="text-white/70">{getCalendarName(row)}</span>,
+            render: (row) => <span className="text-white/90 font-medium">{row.calendar?.name || '—'}</span>,
+
         },
         {
             header: 'Status',
@@ -213,16 +221,16 @@ export default function useHolidays() {
             header: 'Actions',
             render: (row) => (
                 <div className="flex items-center gap-2 justify-center">
-                    <button 
+                    <button
                         onClick={() => handleEditHoliday(row)}
-                        className="p-2 rounded-lg bg-white/5 hover:bg-blue-500/20 text-blue-300 transition-all" 
+                        className="p-2 rounded-lg bg-white/5 hover:bg-blue-500/20 text-blue-300 transition-all"
                         title="Edit"
                     >
                         <Pencil size={15} />
                     </button>
-                    <button 
+                    <button
                         onClick={() => deleteHoliday(row._id || row.id)}
-                        className="p-2 rounded-lg bg-white/5 hover:bg-red-500/20 text-red-300 transition-all" 
+                        className="p-2 rounded-lg bg-white/5 hover:bg-red-500/20 text-red-300 transition-all"
                         title="Delete"
                     >
                         <Trash2 size={15} />

@@ -23,7 +23,7 @@ export default function useCalendar() {
     try {
       setLoading(true);
       setError(null);
-      
+
       const [calendarRes, officeRes] = await Promise.all([
         apiGet('/calendar'),
         apiGet('/office')
@@ -115,7 +115,7 @@ export default function useCalendar() {
         if (response.error && response.error.includes('E11000')) {
           throw new Error(`A calendar for this Year (${formData.year}) and one of the selected Offices already exists.`);
         }
-        throw new Error(response.error || 'Failed to update calendar');   
+        throw new Error(response.error || 'Failed to update calendar');
       }
       return response.data;
     } catch (err) {
@@ -149,9 +149,9 @@ export default function useCalendar() {
   // 👇 Helper to handle rendering Office(s) whether string or array
   const getOfficeNames = (officeId) => {
     if (!officeId) return '—';
-    
+
     const ids = Array.isArray(officeId) ? officeId : [officeId];
-    
+
     const names = ids.map(id => {
       const office = offices.find(o => o._id === id || o.id === id);
       return office ? office.name : 'Unknown Office';
@@ -163,7 +163,7 @@ export default function useCalendar() {
   // Filter Logic
   const filteredCalendarList = useMemo(() => {
     if (!Array.isArray(calendars)) return [];
-    
+
     return calendars.filter((c) => {
       const matchesSearch = (c.name || '').toLowerCase().includes(searchTerm.toLowerCase());
       const matchesStatus =
@@ -220,7 +220,15 @@ export default function useCalendar() {
     },
     {
       header: 'Office',
-      render: (row) => <span className="text-white/70 block max-w-[250px] truncate" title={getOfficeNames(row.office)}>{getOfficeNames(row.office)}</span>,
+      render: (row) => (
+        <span
+          className="text-white/70 block max-w-[250px] truncate mx-auto text-center"
+          title={getOfficeNames(row.office)}
+        >
+          {getOfficeNames(row.office)}
+        </span>
+      ),
+      // render: (row) => <span className="text-white/70 block max-w-[250px] truncate" title={getOfficeNames(row.office)}>{getOfficeNames(row.office)}</span>,
     },
     {
       header: 'Status',
@@ -237,16 +245,16 @@ export default function useCalendar() {
       header: 'Actions',
       render: (row) => (
         <div className="flex items-center gap-2 justify-center">
-          <button 
+          <button
             onClick={() => handleEditCalendar(row)}
-            className="p-2 rounded-lg bg-white/5 hover:bg-blue-500/20 text-blue-300 transition-all" 
+            className="p-2 rounded-lg bg-white/5 hover:bg-blue-500/20 text-blue-300 transition-all"
             title="Edit"
           >
             <Pencil size={15} />
           </button>
-          <button 
+          <button
             onClick={() => deleteCalendar(row._id || row.id)}
-            className="p-2 rounded-lg bg-white/5 hover:bg-red-500/20 text-red-300 transition-all" 
+            className="p-2 rounded-lg bg-white/5 hover:bg-red-500/20 text-red-300 transition-all"
             title="Delete"
           >
             <Trash2 size={15} />

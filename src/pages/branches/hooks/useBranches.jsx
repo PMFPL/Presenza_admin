@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 
 // 👇 Import your custom API wrappers
-import { apiGet, apiPost, apiPatch, apiDelete } from '../../../services/api/APIRootCaller'; 
+import { apiGet, apiPost, apiPatch, apiDelete } from '../../../services/api/APIRootCaller';
 
 export default function useBranches() {
   // 1. Initialize state
@@ -24,9 +24,9 @@ export default function useBranches() {
     try {
       setLoading(true);
       setError(null);
-      
+
       const response = await apiGet('/office');
-      
+
       if (response.success) {
         const data = response.data.data || response.data || [];
         setBranches(Array.isArray(data) ? data : []);
@@ -60,11 +60,11 @@ export default function useBranches() {
     };
 
     const response = await apiPost('/office', payload);
-    
+
     if (!response.success) {
       throw new Error(response.error || 'Failed to create branch');
     }
-    
+
     return response.data;
   };
 
@@ -84,11 +84,11 @@ export default function useBranches() {
     };
 
     const response = await apiPatch(`/office/${id}`, payload);
-    
+
     if (!response.success) {
       throw new Error(response.error || 'Failed to update branch');
     }
-    
+
     return response.data;
   };
 
@@ -101,11 +101,11 @@ export default function useBranches() {
     try {
       setLoading(true);
       const response = await apiDelete(`/office/${id}`);
-      
+
       if (!response.success) {
         throw new Error(response.error || 'Failed to delete branch');
       }
-      
+
       fetchBranches(); // Refresh the list
     } catch (err) {
       alert(err.message || 'Failed to delete branch');
@@ -160,7 +160,10 @@ export default function useBranches() {
     {
       header: 'Address',
       render: (row) => (
-        <span className="text-white/70 block max-w-[200px] truncate" title={row.address}>
+        <span
+          className="text-white/70 block max-w-[200px] truncate mx-auto text-center"
+          title={row.address}
+        >
           {row.address || '—'}
         </span>
       ),
@@ -184,14 +187,14 @@ export default function useBranches() {
       header: 'Actions',
       render: (row) => (
         <div className="flex items-center gap-2 justify-center">
-          <button 
+          <button
             onClick={() => handleEditBranch(row)}
             className="p-2 rounded-lg bg-white/5 hover:bg-blue-500/20 text-blue-300 transition-all"
             title="Edit Branch"
           >
             <Pencil size={15} />
           </button>
-          <button 
+          <button
             onClick={() => deleteBranch(row._id || row.id)}
             className="p-2 rounded-lg bg-white/5 hover:bg-red-500/20 text-red-300 transition-all"
             title="Delete Branch"
@@ -208,7 +211,7 @@ export default function useBranches() {
     error,
     filteredBranchList: useMemo(() => {
       if (!Array.isArray(branches)) return [];
-      
+
       return branches.filter((b) => {
         const matchesSearch =
           (b.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -233,7 +236,7 @@ export default function useBranches() {
     handleEditBranch,
     closeBranchModal,
     onSaved,
-    createBranch, 
+    createBranch,
     updateBranch,
     columns,
   };

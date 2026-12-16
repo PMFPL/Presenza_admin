@@ -290,8 +290,12 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
         }
       `}</style>
 
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 pt-8 pb-8 overflow-y-auto">
-        <div className="bg-gradient-to-br from-[#032446] to-[#1a2d4a] rounded-2xl mx-4 border border-white/10 shadow-2xl max-h-[95vh] w-[95vw] max-w-7xl flex flex-col overflow-hidden">
+      {/* 👇 FIX: Overlay starts after the 250px sidebar on desktop, so the menu stays visible */}
+      <div className="fixed inset-y-0 right-0 left-0 md:left-[250px] bg-black/60 backdrop-blur-sm flex justify-center items-start z-[9999] p-4 sm:p-8 overflow-y-auto">
+        
+        {/* Modal Container */}
+        <div className="bg-gradient-to-br from-[#032446] to-[#1a2d4a] rounded-2xl w-full max-w-7xl border border-white/10 shadow-2xl max-h-[95vh] flex flex-col overflow-hidden">
+          
           {/* Header */}
           <div className="flex justify-between items-center p-6 border-b border-white/10 sticky top-0 bg-[#032446]/95 backdrop-blur-sm z-10">
             <div className="flex items-center gap-4">
