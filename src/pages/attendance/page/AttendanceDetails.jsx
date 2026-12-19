@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Table from '../../../components/common/Table';
 import {
   getAttendanceDetailsColumn,
@@ -18,11 +19,10 @@ import {
   Clock as ClockIcon,
   MapPin,
 } from 'lucide-react';
-import ShowFullImage from '../../../components/common/ShowFullImage';
 import { formatedDate, formatedTime } from '../../../utils/formateddateAndTime';
 import { formatDuration } from '../../../utils/formatedDuration';
 
-// ----- Helper: color class mapping (fixes dynamic Tailwind issues) -----
+// ----- Helper: color class mapping -----
 const colorClasses = {
   blue: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
   green: 'bg-green-500/20 text-green-400 border-green-500/30',
@@ -31,6 +31,17 @@ const colorClasses = {
   yellow: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
   orange: 'bg-orange-500/20 text-orange-400 border-orange-500/30',
   gray: 'bg-gray-500/20 text-gray-400 border-gray-500/30',
+};
+
+// ----- Helper: holiday detector -----
+const isHolidayObj = (obj) => {
+  if (!obj) return false;
+  const statusStr = String(obj.attendanceStatus || obj.status || '').toUpperCase();
+  if (statusStr === 'HOLIDAY') return true;
+  if (obj.isHoliday === true || obj.holiday === true) return true;
+  if (obj.holiday && (obj.holiday.name || obj.holiday._id || obj.holiday.id)) return true;
+  if (obj.dayType && String(obj.dayType).toUpperCase() === 'HOLIDAY') return true;
+  return false;
 };
 
 // ----- Status Card Component -----
@@ -56,8 +67,13 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
 
   const showImage = (Img) => {
     if (!Img) return;
+    const url =
+      typeof Img === 'string'
+        ? Img
+        : Img?.url || Img?.uri || Img?.src || Img?.imageUrl || '';
+    if (!url) return;
     setShowFullImage(true);
-    setSelectedImage(Img);
+    setSelectedImage(url);
   };
 
   const closeImage = () => {
@@ -65,7 +81,7 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
     setSelectedImage('');
   };
 
-  // ---- Customize columns to add icon before location addresses (with 2-line limit and hover) ----
+  // ---- Customize columns ----
   const baseColumns = useMemo(() => getAttendanceDetailsColumn({ showImage }), []);
   const columns = useMemo(() => {
     return baseColumns.map((col) => {
@@ -85,7 +101,6 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
                 title={String(location || '—')}
               >
                 <MapPin size={14} className="text-blue-400 flex-shrink-0 mt-0.5" />
-                {/* Inline styles guarantee the 2-line clamp works regardless of Tailwind setup */}
                 <div 
                   className="min-w-0 text-left text-xs text-white/80 leading-relaxed"
                   style={{
@@ -112,10 +127,9 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
 
   const breakColumns = useMemo(() => getAttendanceSessionBreakColumn(), []);
   
-  // ---- Customize visits columns to allow multi-line wrapping and hover tooltips ----
+  // ---- Customize visits columns ----
   const visitColumns = useMemo(() => {
     const baseVisitColumns = getAttendanceSessionVisitColumn({ showImage });
-    // Columns that need multi-line wrapping and hover tooltips
     const textColumns = ['Purpose', 'In Location', 'Out Location', 'Customer', 'Remarks'];
 
     return baseVisitColumns.map((col) => {
@@ -145,7 +159,7 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
                   textOverflow: 'ellipsis',
                   whiteSpace: 'normal',
                   wordBreak: 'break-word',
-                  maxWidth: '150px' // Prevents this column from expanding infinitely
+                  maxWidth: '150px'
                 }}
               >
                 {content}
@@ -179,8 +193,88 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
       lastPunchOut: employeeData.lastPunchOut,
       date: employeeData.date,
       employee: employeeData.employee,
+      lastPunchOutLocal: employeeData.lastPunchOutLocal,
+      // 👇 Holiday fields passed through so holiday can be detected in details
+      isHoliday: employeeData.isHoliday,
+      holiday: employeeData.holiday,
+      dayType: employeeData.dayType,
+      sessions: sessions,
     };
-  }, [employeeData]);
+  }, [employeeData, sessions]);
+
+  // 👇 Resolve actual punch out: prefer last session punchOut over default row-level punch out
+  const resolvedPunchOut = useMemo(() => {
+    const lastSession =
+      Array.isArray(sessions) && sessions.length > 0
+        ? sessions[sessions.length - 1]
+        : null;
+
+    if (lastSession?.punchOut) return lastSession.punchOut;
+
+    return attendanceSummary?.lastPunchOutLocal || attendanceSummary?.lastPunchOut || null;
+  }, [sessions, attendanceSummary]);
+
+  // 👇 Effective status resolver
+  const effectiveAttendanceStatus = useMemo(() => {
+    if (!attendanceSummary) return 'UNKNOWN';
+
+    // 👇 Holiday rows stay HOLIDAY (never overridden by short leave / half day / absent)
+    if (isHolidayObj(attendanceSummary)) {
+      return 'HOLIDAY';
+    }
+
+    const hasCompletedSession = Boolean(
+      attendanceSummary.lastPunchOut ||
+      attendanceSummary.lastPunchOutLocal ||
+      (Array.isArray(attendanceSummary.sessions) &&
+        attendanceSummary.sessions.length > 0 &&
+        attendanceSummary.sessions[attendanceSummary.sessions.length - 1]?.punchOut)
+    );
+
+    const totalWorking = Number(attendanceSummary.totalWorkingMinutes) || 0;
+    const isShortLeaveByTime = hasCompletedSession && totalWorking > 0 && totalWorking <= 150;
+
+    const hasShortLeave = Boolean(
+      isShortLeaveByTime ||
+      attendanceSummary.morningShortLeave === true ||
+      attendanceSummary.eveningShortLeave === true ||
+      attendanceSummary.morningShortLeave?.isShortLeave ||
+      attendanceSummary.eveningShortLeave?.isShortLeave ||
+      Number(attendanceSummary.morningShortLeave?.minutes) > 0 ||
+      Number(attendanceSummary.eveningShortLeave?.minutes) > 0 ||
+      (attendanceSummary.attendanceStatus || '').toUpperCase() === 'SHORT_LEAVE' ||
+      (attendanceSummary.status || '').toUpperCase() === 'SHORT_LEAVE'
+    );
+
+    const isExplicitHalfDay = Boolean(
+      attendanceSummary.isHalfDay ||
+      attendanceSummary.halfDayType ||
+      (attendanceSummary.attendanceStatus || '').toUpperCase() === 'HALF_DAY' ||
+      (attendanceSummary.status || '').toUpperCase() === 'HALF_DAY'
+    );
+
+    const isInferredHalfDay = hasCompletedSession && (
+      Number(attendanceSummary.morningShortLeave?.minutes) > 60 ||
+      Number(attendanceSummary.eveningShortLeave?.minutes) > 60 ||
+      (totalWorking > 150 && totalWorking <= 300)
+    );
+
+    const isHalfDay = isExplicitHalfDay || isInferredHalfDay;
+
+    if (hasShortLeave && isHalfDay && hasCompletedSession) {
+      return 'ABSENT';
+    }
+
+    if (hasShortLeave) {
+      return 'SHORT_LEAVE';
+    }
+
+    if (isExplicitHalfDay) {
+      return 'HALF_DAY';
+    }
+
+    return attendanceSummary.attendanceStatus || attendanceSummary.status || 'UNKNOWN';
+  }, [attendanceSummary]);
 
   // Status badge
   const getStatusBadge = (status) => {
@@ -189,6 +283,7 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
       ABSENT: { icon: XCircle, color: 'red', label: 'Absent' },
       SHORT_LEAVE: { icon: Clock, color: 'yellow', label: 'Short Leave' },
       HALF_DAY: { icon: ClockIcon, color: 'purple', label: 'Half Day' },
+      HOLIDAY: { icon: Calendar, color: 'blue', label: 'Holiday' },
     };
     const config = configs[status] || { icon: Info, color: 'gray', label: status };
     const Icon = config.icon;
@@ -205,19 +300,11 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
 
   return (
     <>
-      {/* ===== STYLES TO PREVENT OVERLAP AND HANDLE MULTI-LINE TEXT ===== */}
+      {/* ===== STYLES ===== */}
       <style>{`
-        /* --- Session detail table --- */
-        .session-table-wrapper {
-          overflow-x: auto;
-        }
-        .session-table-wrapper table {
-          table-layout: fixed;
-          width: 100%;
-          border-collapse: collapse;
-        }
-        .session-table-wrapper td,
-        .session-table-wrapper th {
+        .session-table-wrapper { overflow-x: auto; }
+        .session-table-wrapper table { table-layout: fixed; width: 100%; border-collapse: collapse; }
+        .session-table-wrapper td, .session-table-wrapper th {
           word-break: break-word !important;
           overflow-wrap: break-word !important;
           white-space: normal !important;
@@ -225,77 +312,32 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
           vertical-align: top;
           font-size: 13px;
         }
-        
-        /* Column widths */
-        .session-table-wrapper td:nth-child(1),
-        .session-table-wrapper th:nth-child(1) { width: 10%; }  /* Punch In */
-        
-        .session-table-wrapper td:nth-child(2),
-        .session-table-wrapper th:nth-child(2) { 
-          width: 30%; 
-          text-align: center !important;
-        }  /* In Location – centered */
-        
-        .session-table-wrapper td:nth-child(3),
-        .session-table-wrapper th:nth-child(3) { width: 10%; }  /* In Image */
-        
-        .session-table-wrapper td:nth-child(4),
-        .session-table-wrapper th:nth-child(4) { width: 10%; }  /* Punch Out */
-        
-        .session-table-wrapper td:nth-child(5),
-        .session-table-wrapper th:nth-child(5) { 
-          width: 30%; 
-          text-align: center !important;
-        }  /* Out Location – centered */
-        
-        .session-table-wrapper td:nth-child(6),
-        .session-table-wrapper th:nth-child(6) { width: 10%; }  /* Out Image */
-        
-        .session-table-wrapper td:nth-child(7),
-        .session-table-wrapper th:nth-child(7) { width: 10%; }  /* Duration */
-
-        /* Image constraints – center images */
+        .session-table-wrapper td:nth-child(1), .session-table-wrapper th:nth-child(1) { width: 10%; }
+        .session-table-wrapper td:nth-child(2), .session-table-wrapper th:nth-child(2) { width: 30%; text-align: center !important; }
+        .session-table-wrapper td:nth-child(3), .session-table-wrapper th:nth-child(3) { width: 10%; }
+        .session-table-wrapper td:nth-child(4), .session-table-wrapper th:nth-child(4) { width: 10%; }
+        .session-table-wrapper td:nth-child(5), .session-table-wrapper th:nth-child(5) { width: 30%; text-align: center !important; }
+        .session-table-wrapper td:nth-child(6), .session-table-wrapper th:nth-child(6) { width: 10%; }
+        .session-table-wrapper td:nth-child(7), .session-table-wrapper th:nth-child(7) { width: 10%; }
         .session-table-wrapper img {
-          max-width: 80px !important;
-          max-height: 80px !important;
-          object-fit: contain;
-          border-radius: 4px;
-          display: block;
-          margin: 0 auto !important;
+          max-width: 80px !important; max-height: 80px !important;
+          object-fit: contain; border-radius: 4px; display: block; margin: 0 auto !important;
+          cursor: zoom-in;
         }
-
-        /* --- Breaks / Visits tables --- */
-        .break-visit-wrapper {
-          overflow-x: auto;
-        }
-        .break-visit-wrapper table {
-          table-layout: fixed; /* Enforce fixed layout to prevent horizontal scroll */
-          width: 100%;
-          border-collapse: collapse;
-        }
-        .break-visit-wrapper td,
-        .break-visit-wrapper th {
-          white-space: normal !important; /* Force wrapping */
+        .break-visit-wrapper { overflow-x: auto; }
+        .break-visit-wrapper table { table-layout: fixed; width: 100%; border-collapse: collapse; }
+        .break-visit-wrapper td, .break-visit-wrapper th {
+          white-space: normal !important;
           word-break: break-word !important;
           overflow-wrap: break-word !important;
-          padding: 8px 6px;
-          font-size: 12px;
-          vertical-align: top; 
+          padding: 8px 6px; font-size: 12px; vertical-align: top;
         }
-        .break-visit-wrapper img {
-          max-width: 50px !important;
-          max-height: 50px !important;
-          object-fit: contain;
-          margin: 0 auto;
-        }
+        .break-visit-wrapper img { max-width: 50px !important; max-height: 50px !important; object-fit: contain; margin: 0 auto; cursor: zoom-in; }
       `}</style>
 
-      {/* 👇 FIX: Overlay starts after the 250px sidebar on desktop, so the menu stays visible */}
       <div className="fixed inset-y-0 right-0 left-0 md:left-[250px] bg-black/60 backdrop-blur-sm flex justify-center items-start z-[9999] p-4 sm:p-8 overflow-y-auto">
-        
-        {/* Modal Container */}
         <div className="bg-gradient-to-br from-[#032446] to-[#1a2d4a] rounded-2xl w-full max-w-7xl border border-white/10 shadow-2xl max-h-[95vh] flex flex-col overflow-hidden">
-          
+
           {/* Header */}
           <div className="flex justify-between items-center p-6 border-b border-white/10 sticky top-0 bg-[#032446]/95 backdrop-blur-sm z-10">
             <div className="flex items-center gap-4">
@@ -326,17 +368,12 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
             {/* Summary Cards */}
             {attendanceSummary && (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
-                <StatusCard
-                  icon={Calendar}
-                  label="Date"
-                  value={formatedDate(attendanceSummary.date) || '—'}
-                  color="blue"
-                />
+                <StatusCard icon={Calendar} label="Date" value={formatedDate(attendanceSummary.date) || '—'} color="blue" />
                 <StatusCard
                   icon={CheckCircle}
                   label="Status"
-                  value={getStatusBadge(attendanceSummary.attendanceStatus)}
-                  color="green"
+                  value={getStatusBadge(effectiveAttendanceStatus)}
+                  color={effectiveAttendanceStatus === 'ABSENT' ? 'red' : 'green'}
                 />
                 <StatusCard
                   icon={ClockIcon}
@@ -348,16 +385,11 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
                   }
                   color="blue"
                 />
-                <StatusCard
-                  icon={Clock}
-                  label="Punch In"
-                  value={formatedTime(attendanceSummary.firstPunchIn) || '—'}
-                  color="green"
-                />
+                <StatusCard icon={Clock} label="Punch In" value={formatedTime(attendanceSummary.firstPunchIn) || '—'} color="green" />
                 <StatusCard
                   icon={Clock}
                   label="Punch Out"
-                  value={formatedTime(attendanceSummary.lastPunchOut) || '—'}
+                  value={formatedTime(resolvedPunchOut) || '—'}
                   color="red"
                 />
                 <StatusCard
@@ -374,19 +406,24 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
               </div>
             )}
 
-            {/* Short Leave Summary */}
-            {attendanceSummary?.morningShortLeave?.isShortLeave && (
-              <ShortLeaveSummary
-                morningShortLeave={attendanceSummary.morningShortLeave}
-                eveningShortLeave={attendanceSummary.eveningShortLeave}
-                className="mb-6"
-              />
-            )}
+            {/* Short Leave Summary – hide when combined status is Absent or Holiday */}
+            {effectiveAttendanceStatus !== 'ABSENT' &&
+              effectiveAttendanceStatus !== 'HOLIDAY' &&
+              (attendanceSummary?.morningShortLeave?.isShortLeave ||
+                attendanceSummary?.eveningShortLeave?.isShortLeave) && (
+                <ShortLeaveSummary
+                  morningShortLeave={attendanceSummary.morningShortLeave}
+                  eveningShortLeave={attendanceSummary.eveningShortLeave}
+                  className="mb-6"
+                />
+              )}
 
-            {/* Late/Early Leave Notes */}
-            {(attendanceSummary?.isLate ||
-              attendanceSummary?.isEarlyLeave ||
-              attendanceSummary?.isHalfDay) && (
+            {/* Late/Early/Half Day notes – hidden when effective status is ABSENT or HOLIDAY */}
+            {effectiveAttendanceStatus !== 'ABSENT' &&
+              effectiveAttendanceStatus !== 'HOLIDAY' &&
+              (attendanceSummary?.isLate ||
+                attendanceSummary?.isEarlyLeave ||
+                attendanceSummary?.isHalfDay) && (
               <div className="mb-6 p-4 bg-orange-500/5 border border-orange-500/20 rounded-xl">
                 <div className="flex items-center gap-2 mb-3">
                   <AlertCircle size={16} className="text-orange-400" />
@@ -431,11 +468,7 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
             {sessions.length > 0 ? (
               <div className="space-y-6">
                 {sessions.map((session, idx) => (
-                  <div
-                    key={`session_${idx}`}
-                    className="bg-white/5 rounded-xl border border-white/10 overflow-hidden"
-                  >
-                    {/* Session Header */}
+                  <div key={`session_${idx}`} className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
                     <div className="flex items-center justify-between p-4 bg-white/5 border-b border-white/10">
                       <div className="flex items-center gap-3">
                         <span className="px-3 py-1 bg-blue-500/20 text-blue-400 rounded-lg text-xs font-medium">
@@ -463,12 +496,10 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
                       </div>
                     </div>
 
-                    {/* Session Table */}
                     <div className="p-4 session-table-wrapper">
                       <Table columns={columns} data={[session]} />
                     </div>
 
-                    {/* Breaks */}
                     {session.breaks && session.breaks.length > 0 && (
                       <div className="border-t border-white/10 px-4 py-3 break-visit-wrapper">
                         <div className="flex items-center gap-2 mb-3">
@@ -481,7 +512,6 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
                       </div>
                     )}
 
-                    {/* Visits */}
                     {session.visits && session.visits.length > 0 && (
                       <div className="border-t border-white/10 px-4 py-3 break-visit-wrapper">
                         <div className="flex items-center gap-2 mb-3">
@@ -494,7 +524,6 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
                       </div>
                     )}
 
-                    {/* No breaks/visits message */}
                     {(!session.breaks || session.breaks.length === 0) &&
                       (!session.visits || session.visits.length === 0) && (
                         <div className="border-t border-white/10 px-4 py-3">
@@ -531,8 +560,29 @@ function AttendenceDetails({ sessions = [], empCode, employeeData, close }) {
         </div>
       </div>
 
-      {/* Full Image Viewer */}
-      {showFullImage && <ShowFullImage close={closeImage} Img={selectedImage} />}
+      {showFullImage &&
+        selectedImage &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[99999] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={closeImage}
+          >
+            <button
+              onClick={closeImage}
+              className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-all z-10"
+              title="Close"
+            >
+              <X size={22} />
+            </button>
+            <img
+              src={selectedImage}
+              alt="Full Preview"
+              className="max-w-[95vw] max-h-[95vh] object-contain rounded-lg shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>,
+          document.body
+        )}
     </>
   );
 }

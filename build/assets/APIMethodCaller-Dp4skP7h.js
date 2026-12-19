@@ -1,1 +1,0 @@
-import{a as e,i as t,n,r,t as i}from"./APIRootCaller-3bZoyuGD.js";var a=async e=>await n(e),o=async(e,n)=>await t(e,n),s=async(e,t)=>await r(e,t),c=async(t,n)=>await e(t,n),l=async e=>await i(e);export{c as a,o as i,a as n,s as r,l as t};

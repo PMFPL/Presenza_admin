@@ -46,9 +46,11 @@ export default function useBranches() {
 
   // 3. Create Branch API (POST)
   const createBranch = async (formData) => {
+    console.log('Creating branch with data:', formData); // Debugging line
     const payload = {
       name: formData.name,
       address: formData.address,
+      state: formData.state || formData.stateId,
       stateName: formData.stateName,
       stateCode: formData.stateCode,
       location: {
@@ -70,9 +72,12 @@ export default function useBranches() {
 
   // 4. Update Branch API (PATCH)
   const updateBranch = async (id, formData) => {
+    console.log("Updating branch with data=================:", formData);
     const payload = {
       name: formData.name,
       address: formData.address,
+      state: formData.state || formData.stateId,
+
       stateName: formData.stateName,
       stateCode: formData.stateCode,
       location: {
@@ -82,7 +87,7 @@ export default function useBranches() {
       radius: parseInt(formData.radius, 10),
       isActive: formData.isActive
     };
-
+console.log("Updating branch with payload=================>", payload);
     const response = await apiPatch(`/office/${id}`, payload);
 
     if (!response.success) {

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { X, Building2, Save } from 'lucide-react';
+import { apiGet } from '../../services/api/APIRootCaller';
 
 export default function CreateNewBranch({ close, onSaved, createBranch, updateBranch, selectedBranch }) {
   const isEditMode = !!selectedBranch;
@@ -7,9 +8,15 @@ export default function CreateNewBranch({ close, onSaved, createBranch, updateBr
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const [states, setStates] = useState([]);
+  const [statesLoading, setStatesLoading] = useState(false);
+  const [statesError, setStatesError] = useState('');
+  const [selectedStateId, setSelectedStateId] = useState('');
+
   const [formData, setFormData] = useState({
     name: '',
     address: '',
+    state: '',         // state ID
     stateName: '',
     stateCode: '',
     latitude: '',
@@ -18,21 +25,71 @@ export default function CreateNewBranch({ close, onSaved, createBranch, updateBr
     isActive: true,
   });
 
-  // 👇 Pre-fill form data if in Edit Mode
+  // Prefill on edit
   useEffect(() => {
     if (selectedBranch) {
+      const rawState = selectedBranch.state ?? selectedBranch.stateId;
+      const stateId =
+        typeof rawState === 'object' && rawState !== null
+          ? rawState._id || rawState.id || ''
+          : rawState || '';
+
+      const lat = selectedBranch.location?.latitude ?? selectedBranch.latitude ?? '';
+      const lng = selectedBranch.location?.longitude ?? selectedBranch.longitude ?? '';
+
       setFormData({
         name: selectedBranch.name || '',
         address: selectedBranch.address || '',
+        state: stateId,
         stateName: selectedBranch.stateName || '',
         stateCode: selectedBranch.stateCode || '',
-        latitude: selectedBranch.location?.latitude || '',
-        longitude: selectedBranch.location?.longitude || '',
-        radius: selectedBranch.radius || '',
+        latitude: lat,
+        longitude: lng,
+        radius: selectedBranch.radius ?? '',
         isActive: selectedBranch.isActive ?? true,
       });
+
+      if (stateId) setSelectedStateId(stateId);
     }
   }, [selectedBranch]);
+
+  // Fetch states
+  useEffect(() => {
+    const fetchStates = async () => {
+      setStatesLoading(true);
+      setStatesError('');
+      try {
+        const res = await apiGet('/state');
+        if (res.success) {
+          const list = res.data?.data || res.data || [];
+          setStates(Array.isArray(list) ? list : []);
+        } else {
+          setStatesError(res.error || 'Failed to load states');
+        }
+      } catch (err) {
+        setStatesError(err.message || 'Failed to load states');
+      } finally {
+        setStatesLoading(false);
+      }
+    };
+    fetchStates();
+  }, []);
+
+  // Fallback match by name/code when editing
+  useEffect(() => {
+    if (selectedBranch && states.length > 0 && !selectedStateId) {
+      const match = states.find(
+        (s) =>
+          (s.name || '').trim().toLowerCase() === (selectedBranch.stateName || '').trim().toLowerCase() ||
+          (s.code || '').trim().toLowerCase() === (selectedBranch.stateCode || '').trim().toLowerCase()
+      );
+      if (match) {
+        const id = match._id || match.id;
+        setSelectedStateId(id);
+        setFormData((prev) => ({ ...prev, state: id }));
+      }
+    }
+  }, [selectedBranch, states, selectedStateId]);
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -42,20 +99,61 @@ export default function CreateNewBranch({ close, onSaved, createBranch, updateBr
     }));
   };
 
+  const handleStateChange = (e) => {
+    const id = e.target.value;
+    setSelectedStateId(id);
+    const selected = states.find((s) => (s._id || s.id) === id);
+    setFormData((prev) => ({
+      ...prev,
+      state: id,
+      stateName: selected?.name || '',
+      stateCode: selected?.code || '',
+    }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
-    setLoading(true);
 
+    if (!formData.state) {
+      setErrorMsg('Please select a state.');
+      return;
+    }
+
+    // 👇 Build both flat and nested forms so the hook can forward whatever it reads
+    const lat = formData.latitude !== '' ? Number(formData.latitude) : null;
+    const lng = formData.longitude !== '' ? Number(formData.longitude) : null;
+
+    const payload = {
+      name: formData.name.trim(),
+      address: formData.address.trim(),
+
+      // state reference
+      state: formData.state,
+      stateId: formData.state,
+      stateName: formData.stateName,
+      stateCode: formData.stateCode,
+
+      // flat coordinates
+      latitude: lat,
+      longitude: lng,
+
+      // nested location (matches Mongoose schema location.latitude/longitude)
+      location: { latitude: lat, longitude: lng },
+
+      radius: formData.radius !== '' ? Number(formData.radius) : null,
+      isActive: formData.isActive,
+    };
+    console.log('Submitting branch with payload=====-=======>', payload); // Debug
+
+    setLoading(true);
     try {
       if (isEditMode) {
-        // 👇 Call Update API if editing
-        await updateBranch(selectedBranch._id || selectedBranch.id, formData);
+        await updateBranch(selectedBranch._id || selectedBranch.id, payload);
       } else {
-        // 👇 Call Create API if creating
-        await createBranch(formData);
+        await createBranch(payload);
       }
-      onSaved(); // Close modal and refresh list
+      onSaved();
     } catch (error) {
       console.error("API Error:", error);
       setErrorMsg(error?.response?.data?.message || error.message || 'Failed to save branch');
@@ -67,7 +165,6 @@ export default function CreateNewBranch({ close, onSaved, createBranch, updateBr
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 pt-8 pb-8 overflow-y-auto">
       <div className="bg-gradient-to-br from-[#032446] to-[#1a2d4a] rounded-2xl max-w-lg w-full mx-4 border border-white/10 shadow-2xl max-h-[95vh] flex flex-col overflow-hidden">
-        {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-white/10">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-[#ff6b35]/20">
@@ -82,9 +179,7 @@ export default function CreateNewBranch({ close, onSaved, createBranch, updateBr
           </button>
         </div>
 
-        {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          
           {errorMsg && (
             <div className="p-3 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg">
               {errorMsg}
@@ -119,28 +214,53 @@ export default function CreateNewBranch({ close, onSaved, createBranch, updateBr
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-white/60 text-xs font-medium uppercase">State Name *</label>
-              <input
+              <select
                 required
                 name="stateName"
-                value={formData.stateName}
-                onChange={handleChange}
-                placeholder="e.g. Chandigarh"
-                className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30"
-              />
+                value={selectedStateId}
+                onChange={handleStateChange}
+                disabled={statesLoading || !!statesError}
+                className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 disabled:opacity-60"
+              >
+                <option value="" className="text-black">
+                  {statesLoading ? 'loading states...' : 'select state'}
+                </option>
+                {states.map((s) => {
+                  const id = s._id || s.id;
+                  return (
+                    <option key={id} value={id} className="text-black">
+                      {s.name}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
             <div className="space-y-1.5">
               <label className="text-white/60 text-xs font-medium uppercase">State Code *</label>
-              <input
+              <select
                 required
                 name="stateCode"
-                value={formData.stateCode}
-                onChange={handleChange}
-                placeholder="e.g. CH"
-                maxLength={3}
-                className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 uppercase"
-              />
+                value={selectedStateId}
+                onChange={handleStateChange}
+                disabled={statesLoading || !!statesError}
+                className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 disabled:opacity-60"
+              >
+                <option value="" className="text-black">
+                  {statesLoading ? 'loading codes...' : 'select code'}
+                </option>
+                {states.map((s) => {
+                  const id = s._id || s.id;
+                  return (
+                    <option key={id} value={id} className="text-black">
+                      {s.code}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
           </div>
+
+          {statesError && <p className="text-red-400 text-xs">{statesError}</p>}
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">

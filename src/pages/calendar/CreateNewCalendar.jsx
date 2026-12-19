@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { X, Calendar as CalendarIcon, Save } from 'lucide-react';
+import { X, Calendar as CalendarIcon, Save, MapPin } from 'lucide-react';
+import { apiGet } from '../../services/api/APIRootCaller';
 
 export default function CreateNewCalendar({ close, onSaved, createCalendar, updateCalendar, offices, selectedCalendar }) {
     const isEditMode = !!selectedCalendar;
@@ -7,12 +8,40 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
     const [loading, setLoading] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
 
+    // States from API
+    const [states, setStates] = useState([]);
+    const [statesLoading, setStatesLoading] = useState(false);
+    const [statesError, setStatesError] = useState('');
+
     const [formData, setFormData] = useState({
         name: '',
         year: new Date().getFullYear(),
+        state: '',
         officeIds: [], // 👈 Array for multiple selections
         isActive: true,
     });
+
+    // 👇 Fetch states from API
+    useEffect(() => {
+        const fetchStates = async () => {
+            setStatesLoading(true);
+            setStatesError('');
+            try {
+                const res = await apiGet('/state');
+                if (res.success) {
+                    const list = res.data?.data || res.data || [];
+                    setStates(Array.isArray(list) ? list : []);
+                } else {
+                    setStatesError(res.error || 'Failed to load states');
+                }
+            } catch (err) {
+                setStatesError(err.message || 'Failed to load states');
+            } finally {
+                setStatesLoading(false);
+            }
+        };
+        fetchStates();
+    }, []);
 
     // 👇 Pre-fill form data if editing
     useEffect(() => {
@@ -22,8 +51,18 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
                 ? selectedCalendar.office
                 : selectedCalendar.office ? [selectedCalendar.office] : [];
 
+            // 👇 Handle state as id string, ObjectId, or populated object
+            const rawState = selectedCalendar.state ?? selectedCalendar.stateId;
+            let stateId = '';
+            if (typeof rawState === 'object' && rawState !== null) {
+                stateId = rawState._id || rawState.id || '';
+            } else if (rawState) {
+                stateId = rawState;
+            }
+
             setFormData({
                 name: selectedCalendar.name || '',
+                state: stateId,
                 year: selectedCalendar.year || new Date().getFullYear(),
                 officeIds: existingOffices,
                 isActive: selectedCalendar.isActive ?? true,
@@ -55,7 +94,11 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
     const handleSubmit = async (e) => {
         e.preventDefault();
         setErrorMsg('');
-        
+
+        if (!formData.state) {
+            setErrorMsg('Please select a state.');
+            return;
+        }
         if (formData.officeIds.length === 0) {
             setErrorMsg('Please select at least one office.');
             return;
@@ -72,7 +115,7 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
             onSaved();
         } catch (error) {
             console.error("API Error:", error);
-            
+
             let errorMessage = error.message || 'Failed to save calendar';
             if (errorMessage.includes('E11000') || errorMessage.includes('duplicate key error')) {
                 errorMessage = `A calendar for this Office and Year (${formData.year}) already exists.`;
@@ -134,6 +177,40 @@ export default function CreateNewCalendar({ close, onSaved, createCalendar, upda
                             onChange={handleChange}
                             className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
                         />
+                    </div>
+
+                    {/* 👇 State dropdown */}
+                    <div className="space-y-1.5">
+                        <label className="text-white/60 text-xs font-medium uppercase">State *</label>
+                        <div className="relative">
+                            <MapPin
+                                size={16}
+                                className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none"
+                            />
+                            <select
+                                required
+                                name="state"
+                                value={formData.state}
+                                onChange={handleChange}
+                                disabled={statesLoading || !!statesError}
+                                className="w-full pl-10 pr-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200 disabled:opacity-60"
+                            >
+                                <option value="" className="text-black">
+                                    {statesLoading ? 'loading states...' : 'select state'}
+                                </option>
+                                {states.map((s) => {
+                                    const id = s._id || s.id;
+                                    return (
+                                        <option key={id} value={id} className="text-black">
+                                            {s.name}{s.code ? ` (${s.code})` : ''}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                        </div>
+                        {statesError && (
+                            <p className="text-red-400 text-xs">{statesError}</p>
+                        )}
                     </div>
 
                     {/* 👇 MULTI-SELECT OFFICES */}

@@ -37,5 +37,7 @@ export const getSidebarItems = () => {
     { id: 11, path: 'calendar', title: 'Calendar', icon: PiCalendarDuotone },
     { id: 12, path: 'Holidays', title: 'Holidays', icon: PiCalendarStarDuotone },
     { id: 13, path: 'fuel-rates', title: 'Fuel Rates', icon: PiGasPumpDuotone },
+    { id: 14, path: 'states', title: 'States', icon: PiMapPinDuotone },
+
   ];
 };

@@ -150,17 +150,36 @@ export const getAttendanceDetailsColumn = ({ showImage }) => [
     header: "Punch Out",
     render: (row) => {
       const location = row.punchOutLocation;
-      if (!location || location.address?.includes('Auto')) {
+
+      // Treat as auto/default punch out if backend set autoPunchedOut
+      // OR the punch-out location address says "Auto".
+      // In both cases hide the default 06:30 PM value.
+      const isAutoPunchedOut =
+        row.autoPunchedOut === true ||
+        (typeof location?.address === "string" &&
+          location.address.toLowerCase().includes("auto"));
+
+      if (isAutoPunchedOut || !location) {
         return <span className="text-white/30">—</span>;
       }
-      return <span className="text-white/80 text-sm">{formatedTime(row.punchOut) || '—'}</span>;
+
+      return (
+        <span className="text-white/80 text-sm">
+          {formatedTime(row.punchOut) || '—'}
+        </span>
+      );
     },
   },
   {
     header: "Out Location",
     render: (row) => {
       const location = row.punchOutLocation;
-      if (!location || location.address?.includes('Auto')) {
+      if (
+        !location ||
+        row.autoPunchedOut === true ||
+        (typeof location?.address === "string" &&
+          location.address.toLowerCase().includes("auto"))
+      ) {
         return <span className="text-white/30">—</span>;
       }
       return <LocationCell location={location} />;
@@ -170,7 +189,12 @@ export const getAttendanceDetailsColumn = ({ showImage }) => [
     header: "Out Image",
     render: (row) => {
       const location = row.punchOutLocation;
-      if (!location || location.address?.includes('Auto')) {
+      if (
+        !location ||
+        row.autoPunchedOut === true ||
+        (typeof location?.address === "string" &&
+          location.address.toLowerCase().includes("auto"))
+      ) {
         return <span className="text-white/20">—</span>;
       }
       return (

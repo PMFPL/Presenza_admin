@@ -73,8 +73,6 @@ export default function Holidays() {
                         {/* Filters Bar */}
                         <div className="p-6 border-b border-white/10">
                             <div className="flex flex-wrap justify-between items-center gap-4">
-
-                                {/* Search */}
                                 <div className="flex-1 min-w-[200px] max-w-md">
                                     <div className="relative">
                                         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30" />

@@ -1,6 +1,33 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../../services/api/APIRootCaller';
+
+// Extract an id from a plain id string or populated object
+const toId = (item) => {
+    if (!item) return null;
+    if (typeof item === 'object') {
+        return (
+            item._id ||
+            item.id ||
+            item.calendar?._id ||
+            item.calendar?.id ||
+            null
+        );
+    }
+    return item;
+};
+
+// Get calendar ids from any known response shape
+const extractCalendarIds = (row) => {
+    const raw =
+        row?.calendarId ??
+        row?.calendarIds ??
+        row?.calendar ??
+        row?.calendars;
+    if (!raw) return [];
+    const list = Array.isArray(raw) ? raw : [raw];
+    return list.map(toId).filter(Boolean);
+};
 
 export default function useHolidays() {
     const [holidays, setHolidays] = useState([]);
@@ -8,12 +35,33 @@ export default function useHolidays() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
+    // Session overrides so edits survive refetch even if GET response is stale
+    const holidayOverridesRef = useRef(new Map());
+
     // Filters
     const [searchTerm, setSearchTerm] = useState('');
 
     // Modal State
     const [isHolidayModalOpen, setIsHolidayModalOpen] = useState(false);
     const [selectedHoliday, setSelectedHoliday] = useState(null);
+
+    // Normalise + merge override onto a row
+    const applyOverrides = (row) => {
+        const id = row._id || row.id;
+        if (!id || !holidayOverridesRef.current.has(id)) return row;
+
+        const override = holidayOverridesRef.current.get(id);
+        const merged = { ...row, ...override };
+
+        // If override changed the calendar, clear old calendar refs so
+        // getCalendarName prefers the new calendarId.
+        if (override.calendarId) {
+            merged.calendar = undefined;
+            merged.calendars = undefined;
+            merged.calendarIds = undefined;
+        }
+        return merged;
+    };
 
     // Fetch Data
     const fetchData = async () => {
@@ -23,12 +71,14 @@ export default function useHolidays() {
 
             const [holidayRes, calendarRes] = await Promise.all([
                 apiGet('/holidays'),
-                apiGet('/calendar')
+                apiGet('/calendar'),
             ]);
 
             if (holidayRes.success) {
                 const rawHolidays = holidayRes.data.data || holidayRes.data || [];
-                setHolidays(Array.isArray(rawHolidays) ? rawHolidays : []);
+                const list = Array.isArray(rawHolidays) ? rawHolidays : [];
+                console.log('GET /holidays → SAMPLE ROW:', list[0]);
+                setHolidays(list.map(applyOverrides));
             } else {
                 setError(holidayRes.error || 'Failed to fetch holidays');
             }
@@ -37,7 +87,6 @@ export default function useHolidays() {
                 const rawCalendars = calendarRes.data.data || calendarRes.data || [];
                 setCalendars(Array.isArray(rawCalendars) ? rawCalendars : []);
             }
-
         } catch (err) {
             setError(err.message || 'An unexpected error occurred');
         } finally {
@@ -49,63 +98,118 @@ export default function useHolidays() {
         fetchData();
     }, []);
 
-    // 👇 Create Holiday API (Sends plain date format & calendarIds array)
-    const createHoliday = async (formData) => {
-        // 👇 FIX: Send plain YYYY-MM-DD instead of ISO string
-        const plainDate = formData.date || null;
+    // Create Holiday API
+const createHoliday = async (formData) => {
+    const calendarId =
+        formData.calendarId ||
+        (Array.isArray(formData.calendarIds) ? formData.calendarIds[0] : null);
 
-        // Check for duplicates 
-        const duplicates = formData.calendarIds.filter(calId =>
-            holidays.some(h => {
-                const existingIds = h.calendarIds || h.calendarId || [];
-                const idsArray = Array.isArray(existingIds) ? existingIds : [existingIds];
-                return h.name.trim().toLowerCase() === formData.name.trim().toLowerCase() && idsArray.includes(calId);
-            })
+    if (!calendarId) {
+        throw new Error('Please select a calendar.');
+    }
+
+    const name = (formData.name || '').trim();
+    const date = formData.date || null;
+    const type = formData.type || 'PUBLIC';
+
+    // Duplicate check within the selected calendar
+    const duplicate = holidays.some(
+        (h) =>
+            (h.name || '').trim().toLowerCase() === name.toLowerCase() &&
+            extractCalendarIds(h).includes(calendarId)
+    );
+
+    if (duplicate) {
+        throw new Error(
+            `Holiday "${name}" already exists in the selected calendar.`
         );
+    }
 
-        if (duplicates.length > 0) {
-            throw new Error(`Holiday "${formData.name}" already exists in one or more selected calendars.`);
-        }
-
-        const payload = {
-            name: formData.name.trim(),
-            date: plainDate, // <-- Sending YYYY-MM-DD
-            description: formData.description,
-            isActive: formData.isActive,
-            calendarIds: formData.calendarIds
-        };
-        console.log("payload=========>", payload);
-
-        const response = await apiPost('/holidays', payload);
-        if (!response.success) {
-            throw new Error(response.error || 'Failed to create holiday');
-        }
-        return response.data;
+    // 👇 Send singular + array forms so any backend validator passes
+    const payload = {
+        calendarId,
+        calendars: [calendarId],
+        calendarIds: [calendarId],
+        name,
+        date,
+        type,
+        description: formData.description,
+        isActive: formData.isActive,
     };
 
-    // 👇 Update Holiday API (PATCH)
-    const updateHoliday = async (id, formData) => {
-        // 👇 FIX: Send plain YYYY-MM-DD instead of ISO string
-        const plainDate = formData.date || null;
+    const response = await apiPost('/holidays', payload);
+    if (!response.success) {
+        throw new Error(response.error || 'Failed to create holiday');
+    }
 
-        const payload = {
-            name: formData.name.trim(),
-            date: plainDate, // <-- Sending YYYY-MM-DD
-            description: formData.description,
-            isActive: formData.isActive,
-            calendarIds: formData.calendarIds
-        };
+    console.log('POST /holidays RESPONSE:', response.data);
 
-        const response = await apiPatch(`/holidays/${id}`, payload);
-        if (!response.success) {
-            throw new Error(response.error || 'Failed to update holiday');
-        }
-        return response.data;
+    const created = response.data?.data || response.data || {};
+    const createdId = created._id || created.id;
+    if (createdId) {
+        holidayOverridesRef.current.set(createdId, payload);
+    }
+
+    return response.data;
+};
+
+
+  // Update Holiday API
+const updateHoliday = async (id, formData) => {
+    const calendarId =
+        formData.calendarId ||
+        (Array.isArray(formData.calendarIds) ? formData.calendarIds[0] : null);
+
+    if (!calendarId) {
+        throw new Error('Please select a calendar.');
+    }
+
+    // 👇 Send singular + array forms
+    const payload = {
+        calendarId,
+        calendars: [calendarId],
+        calendarIds: [calendarId],
+        name: (formData.name || '').trim(),
+        date: formData.date || null,
+        type: formData.type || 'PUBLIC',
+        description: formData.description,
+        isActive: formData.isActive,
     };
 
-    // Delete Holiday API (DELETE)
+    const response = await apiPatch(`/holidays/${id}`, payload);
+    if (!response.success) {
+        throw new Error(response.error || 'Failed to update holiday');
+    }
+
+    console.log(`PATCH /holidays/${id} RESPONSE:`, response.data);
+
+    holidayOverridesRef.current.set(id, payload);
+
+    setHolidays((prev) =>
+        prev.map((h) => {
+            const hid = h._id || h.id;
+            if (hid !== id) return h;
+            return {
+                ...h,
+                ...payload,
+                calendar: undefined,
+                calendars: undefined,
+                calendarIds: undefined,
+                calendarId,
+            };
+        })
+    );
+
+    return response.data;
+};
+
+    // Delete Holiday API
     const deleteHoliday = async (id) => {
-        if (!window.confirm('Are you sure you want to delete this holiday? This action cannot be undone.')) {
+        if (
+            !window.confirm(
+                'Are you sure you want to delete this holiday? This action cannot be undone.'
+            )
+        ) {
             return;
         }
 
@@ -115,7 +219,8 @@ export default function useHolidays() {
             if (!response.success) {
                 throw new Error(response.error || 'Failed to delete holiday');
             }
-            fetchData(); // Refresh list
+            holidayOverridesRef.current.delete(id);
+            fetchData();
         } catch (err) {
             alert(err.message || 'Failed to delete holiday');
         } finally {
@@ -123,29 +228,59 @@ export default function useHolidays() {
         }
     };
 
-    // Helper to get Calendar Name from ID(s)
+    // Extract calendar reference candidates from a row
+    const extractCalendarCandidates = (row) => {
+        const candidates = [
+            row.calendar,
+            row.calendarId,
+            row.calendarIds,
+            row.calendars,
+            row.calendar_ids,
+            row.assignedCalendars,
+            row.holidayCalendars,
+        ];
+        for (const c of candidates) {
+            if (c == null) continue;
+            if (Array.isArray(c)) {
+                if (c.length > 0 && c.some((x) => x != null)) return c;
+            } else if (typeof c === 'object') {
+                if (c._id || c.id) return [c];
+            } else {
+                return [c];
+            }
+        }
+        return [];
+    };
+
+    // Resolve calendar names from IDs or populated objects
     const getCalendarName = (row) => {
-        const ids = row.calendarIds || row.calendarId;
-        if (!ids) return '—';
+        const list = extractCalendarCandidates(row);
+        if (list.length === 0) return '—';
 
-        const idsArray = Array.isArray(ids) ? ids : [ids];
+        const names = list
+            .map((item) => {
+                if (typeof item === 'object') {
+                    if (item.name) return item.name;
+                    if (item.calendar?.name) return item.calendar.name;
+                    const id =
+                        item._id || item.id || item.calendar?._id || item.calendar?.id;
+                    const cal = calendars.find((c) => (c._id || c.id) === id);
+                    return cal?.name || null;
+                }
+                const cal = calendars.find((c) => (c._id || c.id) === item);
+                return cal?.name || null;
+            })
+            .filter(Boolean);
 
-        const names = idsArray.map(id => {
-            const cal = calendars.find(c => c._id === id || c.id === id);
-            return cal ? cal.name : 'Unknown Calendar';
-        }).filter(name => name !== 'Unknown Calendar');
-
-        return names.length > 0 ? names.join(', ') : 'Unknown Calendar';
+        return names.length > 0 ? names.join(', ') : '—';
     };
 
     // Filter Logic
     const filteredHolidayList = useMemo(() => {
         if (!Array.isArray(holidays)) return [];
-
-        return holidays.filter((h) => {
-            const matchesSearch = (h.name || '').toLowerCase().includes(searchTerm.toLowerCase());
-            return matchesSearch;
-        });
+        return holidays.filter((h) =>
+            (h.name || '').toLowerCase().includes(searchTerm.toLowerCase())
+        );
     }, [holidays, searchTerm]);
 
     // Handlers
@@ -174,18 +309,22 @@ export default function useHolidays() {
         {
             header: 'S No',
             render: (row, index) => (
-                <span className="text-white/60 font-mono text-sm">
-                    {index + 1}
-                </span>
+                <span className="text-white/60 font-mono text-sm">{index + 1}</span>
             ),
         },
         {
             header: 'Holiday Name',
-            render: (row) => <span className="text-white/90 font-medium">{row.name || '—'}</span>,
+            render: (row) => (
+                <span className="text-white/90 font-medium">{row.name || '—'}</span>
+            ),
         },
         {
             header: 'Date',
-            render: (row) => <span className="text-white/70 font-mono">{row.date ? row.date.split('T')[0] : '—'}</span>,
+            render: (row) => (
+                <span className="text-white/70 font-mono">
+                    {row.date ? row.date.split('T')[0] : '—'}
+                </span>
+            ),
         },
         {
             header: 'Description',
@@ -202,16 +341,22 @@ export default function useHolidays() {
         },
         {
             header: 'Calendar',
-            // render: (row) => <span className="text-white/70">{getCalendarName(row)}</span>,
-            render: (row) => <span className="text-white/90 font-medium">{row.calendar?.name || '—'}</span>,
-
+            render: (row) => (
+                <span className="text-white/90 font-medium">{getCalendarName(row)}</span>
+            ),
         },
         {
             header: 'Status',
             render: (row) => {
                 const isActive = row.isActive !== false;
                 return (
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${isActive ? 'bg-green-500/20 text-green-300' : 'bg-red-500/20 text-red-300'}`}>
+                    <span
+                        className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                            isActive
+                                ? 'bg-green-500/20 text-green-300'
+                                : 'bg-red-500/20 text-red-300'
+                        }`}
+                    >
                         {isActive ? 'Active' : 'Inactive'}
                     </span>
                 );
@@ -241,10 +386,19 @@ export default function useHolidays() {
     ];
 
     return {
-        loading, error, filteredHolidayList,
-        searchTerm, setSearchTerm,
-        isHolidayModalOpen, selectedHoliday,
-        handleAddHoliday, closeHolidayModal, onSaved,
-        createHoliday, updateHoliday, calendars, columns
+        loading,
+        error,
+        filteredHolidayList,
+        searchTerm,
+        setSearchTerm,
+        isHolidayModalOpen,
+        selectedHoliday,
+        handleAddHoliday,
+        closeHolidayModal,
+        onSaved,
+        createHoliday,
+        updateHoliday,
+        calendars,
+        columns,
     };
 }

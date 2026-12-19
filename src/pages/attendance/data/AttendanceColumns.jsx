@@ -23,7 +23,7 @@ const isAfterWorkHours = () => {
   return hours > 18 || (hours === 18 && minutes >= 30);
 };
 
-// Status Badge Component with Portal Tooltip (shows on EVERY status)
+// Status Badge Component with Portal Tooltip
 const StatusBadge = ({
   status,
   attendanceStatus,
@@ -34,7 +34,6 @@ const StatusBadge = ({
   const [tip, setTip] = useState({ show: false, x: 0, y: 0 });
   const badgeRef = useRef(null);
 
-  // Determine primary status for badge
   let primaryStatus = attendanceStatus || status;
   let badgeColor = "";
   let icon = "";
@@ -48,7 +47,6 @@ const StatusBadge = ({
     shortLeaveDetails.push(`Evening: ${formatDuration(eveningShortLeave.minutes)}`);
   }
 
-  // Determine badge color and icon based on status
   switch (primaryStatus) {
     case "PRESENT":
       if (lateMinutes > 0) {
@@ -90,7 +88,6 @@ const StatusBadge = ({
       tooltipText = captalizeWords(primaryStatus);
   }
 
-  // Determine display text (the label inside the badge)
   let displayText = "";
   if (primaryStatus === "SHORT_LEAVE") {
     displayText = "SL";
@@ -109,7 +106,6 @@ const StatusBadge = ({
     displayText = captalizeWords(primaryStatus);
   }
 
-  // ✅ Tooltip now shows for EVERY status
   const handleEnter = () => {
     const el = badgeRef.current;
     if (!el) return;
@@ -301,6 +297,61 @@ export const getAttendanceColumns = ({ onViewDetails, data, showImage }) => {
           if (!isToday(recordDate) || (isToday(recordDate) && isAfterWorkHours())) {
             effectiveStatus = "NA";
           }
+        }
+
+        const hasCompletedSession = Boolean(
+          row.lastPunchOutLocal ||
+          row.lastPunchOut ||
+          (Array.isArray(row.sessions) && row.sessions.length > 0 &&
+            row.sessions[row.sessions.length - 1]?.punchOut)
+        );
+
+        const totalWorking = Number(row.totalWorkingMinutes) || 0;
+        const isShortLeaveByTime = hasCompletedSession && totalWorking > 0 && totalWorking <= 150;
+
+        const hasShortLeave = Boolean(
+          isShortLeaveByTime ||
+          row.morningShortLeave === true ||
+          row.eveningShortLeave === true ||
+          row.morningShortLeave?.isShortLeave ||
+          row.eveningShortLeave?.isShortLeave ||
+          Number(row.morningShortLeave?.minutes) > 0 ||
+          Number(row.eveningShortLeave?.minutes) > 0 ||
+          Number(row.morningShortLeave?.durationMinutes) > 0 ||
+          Number(row.eveningShortLeave?.durationMinutes) > 0 ||
+          Number(row.shortLeaveMinutes) > 0 ||
+          Number(row.eveningShortLeaveMinutes) > 0 ||
+          Number(row.morningShortLeaveMinutes) > 0 ||
+          row.isShortLeave === true ||
+          row.hasShortLeave === true ||
+          row.shortLeave === true ||
+          (Array.isArray(row.shortLeaves) && row.shortLeaves.length > 0) ||
+          (row.attendanceStatus || "").toUpperCase() === "SHORT_LEAVE" ||
+          (row.status || "").toUpperCase() === "SHORT_LEAVE"
+        );
+
+        const isExplicitHalfDay = Boolean(
+          row.isHalfDay ||
+          row.halfDayType ||
+          (row.attendanceStatus || "").toUpperCase() === "HALF_DAY" ||
+          (row.status || "").toUpperCase() === "HALF_DAY"
+        );
+
+        const isInferredHalfDay = hasCompletedSession && (
+          Number(row.morningShortLeave?.minutes) > 60 ||
+          Number(row.eveningShortLeave?.minutes) > 60 ||
+          (totalWorking > 150 && totalWorking <= 300)
+        );
+
+        const isHalfDay = isExplicitHalfDay || isInferredHalfDay;
+
+        if (hasShortLeave && isHalfDay && hasCompletedSession) {
+          effectiveStatus = "ABSENT";
+        } else if (hasShortLeave) {
+          effectiveStatus = "SHORT_LEAVE";
+        } else if (isExplicitHalfDay) {
+          // 👇 ADDED: explicit half day (even without punch out) => HALF_DAY
+          effectiveStatus = "HALF_DAY";
         }
 
         return (

@@ -1,7 +1,28 @@
 import { useState, useEffect } from 'react';
 import { X, CalendarDays, Save } from 'lucide-react';
 
-export default function CreateNewHoliday({ close, onSaved, createHoliday, updateHoliday, calendars, selectedHoliday }) {
+const toId = (item) => {
+    if (!item) return null;
+    if (typeof item === 'object') {
+        return (
+            item._id ||
+            item.id ||
+            item.calendar?._id ||
+            item.calendar?.id ||
+            null
+        );
+    }
+    return item;
+};
+
+export default function CreateNewHoliday({
+    close,
+    onSaved,
+    createHoliday,
+    updateHoliday,
+    calendars,
+    selectedHoliday,
+}) {
     const isEditMode = !!selectedHoliday;
 
     const [loading, setLoading] = useState(false);
@@ -10,18 +31,33 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
     const [formData, setFormData] = useState({
         name: '',
         date: '',
-        calendarIds: [], // 👈 Array for multiple selections
+        calendarId: '',
+        type: 'PUBLIC',
         description: '',
         isActive: true,
     });
 
-    // 👇 Pre-fill form data if editing
+    // Pre-fill form data if editing
     useEffect(() => {
         if (selectedHoliday) {
+            const rawCalendar =
+                selectedHoliday.calendarId ??
+                selectedHoliday.calendarIds ??
+                selectedHoliday.calendars ??
+                selectedHoliday.calendar;
+
+            let calendarId = '';
+            if (Array.isArray(rawCalendar)) {
+                calendarId = toId(rawCalendar[0]) || '';
+            } else {
+                calendarId = toId(rawCalendar) || '';
+            }
+
             setFormData({
                 name: selectedHoliday.name || '',
                 date: selectedHoliday.date ? selectedHoliday.date.split('T')[0] : '',
-                calendarIds: selectedHoliday.calendarId ? [selectedHoliday.calendarId] : [],
+                calendarId,
+                type: selectedHoliday.type || 'PUBLIC',
                 description: selectedHoliday.description || '',
                 isActive: selectedHoliday.isActive ?? true,
             });
@@ -36,25 +72,12 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
         }));
     };
 
-    // 👇 Multi-select toggle logic for calendars
-    const handleCalendarToggle = (id) => {
-        setFormData((prev) => {
-            const isSelected = prev.calendarIds.includes(id);
-            return {
-                ...prev,
-                calendarIds: isSelected
-                    ? prev.calendarIds.filter((cId) => cId !== id)
-                    : [...prev.calendarIds, id],
-            };
-        });
-    };
-
     const handleSubmit = async (e) => {
         e.preventDefault();
         setErrorMsg('');
-        
-        if (formData.calendarIds.length === 0) {
-            setErrorMsg('Please select at least one calendar.');
+
+        if (!formData.calendarId) {
+            setErrorMsg('Please select a calendar.');
             return;
         }
 
@@ -62,7 +85,10 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
 
         try {
             if (isEditMode) {
-                await updateHoliday(selectedHoliday._id || selectedHoliday.id, formData);
+                await updateHoliday(
+                    selectedHoliday._id || selectedHoliday.id,
+                    formData
+                );
             } else {
                 await createHoliday(formData);
             }
@@ -88,7 +114,10 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
                             {isEditMode ? 'Edit Holiday' : 'Add New Holiday'}
                         </h2>
                     </div>
-                    <button onClick={close} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 transition-all">
+                    <button
+                        onClick={close}
+                        className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 transition-all"
+                    >
                         <X size={18} />
                     </button>
                 </div>
@@ -104,20 +133,24 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
 
                     {/* Holiday Name */}
                     <div className="space-y-1.5">
-                        <label className="text-white/60 text-xs font-medium uppercase">Holiday Name *</label>
+                        <label className="text-white/60 text-xs font-medium uppercase">
+                            Holiday Name *
+                        </label>
                         <input
                             required
                             name="name"
                             value={formData.name}
                             onChange={handleChange}
-                            placeholder="e.g. Diwali"
+                            placeholder="e.g. Republic Day"
                             className="w-full px-4 py-2.5 text-white placeholder-white/30 bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
                         />
                     </div>
 
-                    {/* Date (Full Width) */}
+                    {/* Date */}
                     <div className="space-y-1.5">
-                        <label className="text-white/60 text-xs font-medium uppercase">Date *</label>
+                        <label className="text-white/60 text-xs font-medium uppercase">
+                            Date *
+                        </label>
                         <input
                             required
                             type="date"
@@ -128,35 +161,56 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
                         />
                     </div>
 
-                    {/* 👇 MULTI-SELECT CALENDARS (Replaces the old Type & single Select) */}
+                    {/* Calendar (single-select matches API calendarId) */}
                     <div className="space-y-1.5">
-                        <label className="text-white/60 text-xs font-medium uppercase">Assign to Calendars *</label>
-                        <div className="max-h-[150px] overflow-y-auto space-y-2 p-3 bg-white/5 border border-white/10 rounded-xl">
-                            {calendars.map((cal) => (
-                                <label key={cal._id || cal.id} className="flex items-center gap-3 cursor-pointer p-1 hover:bg-white/5 rounded transition-colors">
-                                    <input
-                                        type="checkbox"
-                                        checked={formData.calendarIds.includes(cal._id || cal.id)}
-                                        onChange={() => handleCalendarToggle(cal._id || cal.id)}
-                                        disabled={isEditMode && !formData.calendarIds.includes(cal._id || cal.id)}
-                                        className="w-4 h-4 accent-[#ff6b35] rounded disabled:opacity-50 cursor-pointer"
-                                    />
-                                    <span className="text-sm text-white/80 select-none">
+                        <label className="text-white/60 text-xs font-medium uppercase">
+                            Calendar *
+                        </label>
+                        <select
+                            required
+                            name="calendarId"
+                            value={formData.calendarId}
+                            onChange={handleChange}
+                            className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
+                        >
+                            <option value="" className="text-black">
+                                select calendar
+                            </option>
+                            {calendars.map((cal) => {
+                                const calId = cal._id || cal.id;
+                                return (
+                                    <option key={calId} value={calId} className="text-black">
                                         {cal.name} ({cal.year})
-                                    </span>
-                                </label>
-                            ))}
-                        </div>
-                        {isEditMode && (
-                            <p className="text-xs text-yellow-400/80 mt-1">
-                                Note: Editing only updates the currently assigned calendar.
-                            </p>
-                        )}
+                                    </option>
+                                );
+                            })}
+                        </select>
+                    </div>
+
+                    {/* Type (matches API `type: "PUBLIC"`) */}
+                    <div className="space-y-1.5">
+                        <label className="text-white/60 text-xs font-medium uppercase">
+                            Type *
+                        </label>
+                        <select
+                            required
+                            name="type"
+                            value={formData.type}
+                            onChange={handleChange}
+                            className="w-full px-4 py-2.5 text-white bg-white/5 border border-white/10 rounded-xl outline-none focus:border-white/30 focus:bg-white/10 transition-all duration-200"
+                        >
+                            <option value="PUBLIC" className="text-black">PUBLIC</option>
+                            <option value="NATIONAL" className="text-black">NATIONAL</option>
+                            <option value="REGIONAL" className="text-black">REGIONAL</option>
+                            <option value="OPTIONAL" className="text-black">OPTIONAL</option>
+                        </select>
                     </div>
 
                     {/* Description */}
                     <div className="space-y-1.5">
-                        <label className="text-white/60 text-xs font-medium uppercase">Description</label>
+                        <label className="text-white/60 text-xs font-medium uppercase">
+                            Description
+                        </label>
                         <textarea
                             name="description"
                             value={formData.description}
@@ -194,7 +248,11 @@ export default function CreateNewHoliday({ close, onSaved, createHoliday, update
                             className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[#ff6b35] to-[#e55a2a] text-white rounded-xl shadow-lg shadow-orange-500/20 hover:shadow-orange-500/40 transition-all disabled:opacity-50"
                         >
                             <Save size={16} />
-                            {loading ? 'Saving...' : isEditMode ? 'Update Holiday' : 'Create Holiday'}
+                            {loading
+                                ? 'Saving...'
+                                : isEditMode
+                                ? 'Update Holiday'
+                                : 'Create Holiday'}
                         </button>
                     </div>
                 </form>

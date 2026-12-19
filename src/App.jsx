@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import ErrorBoundary from "./components/common/ErrorBoundary";
+import States from "./pages/states/States";
 
 const Loading = lazy(() => import("./components/common/Loading"));
 const PrivateRoute = lazy(() => import("./private-route/PrivateRoute"));
@@ -84,6 +85,8 @@ function App() {
               <Route path="calendar" element={<Calendar />} />
               <Route path="holidays" element={<Holidays />} />
               <Route path="fuel-rates" element={<FuelRates />} />
+              <Route path="states" element={<States />} />
+
             </Route>
 
             {/* Unknown URLs go to dashboard */}

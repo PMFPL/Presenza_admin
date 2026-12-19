@@ -2,6 +2,17 @@ import { useState, useEffect, useMemo } from 'react';
 import { Pencil, Trash2, Eye } from 'lucide-react';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../../services/api/APIRootCaller';
 
+// 👇 Extract office/branch IDs from any of the known shapes
+const extractOfficeIds = (row) => {
+  const raw = row?.branches ?? row?.office ?? row?.officeIds;
+  if (!raw) return [];
+  const list = Array.isArray(raw) ? raw : [raw];
+  return list
+    .filter(Boolean)
+    .map((item) => (typeof item === 'object' ? item._id || item.id : item))
+    .filter(Boolean);
+};
+
 export default function useCalendar() {
   const [calendars, setCalendars] = useState([]);
   const [offices, setOffices] = useState([]);
@@ -52,13 +63,13 @@ export default function useCalendar() {
     fetchData();
   }, []);
 
-  // 👇 Create Calendar API (Sends office as an array)
+  // 👇 Create Calendar API (Sends branches as an array of office IDs)
   const createCalendar = async (formData) => {
     // Check for duplicates across selected offices
     const isDuplicate = calendars.some((c) => {
       if (parseInt(c.year) !== parseInt(formData.year)) return false;
-      const existingOffices = Array.isArray(c.office) ? c.office : [c.office];
-      return formData.officeIds.some(id => existingOffices.includes(id));
+      const existingOfficeIds = extractOfficeIds(c);
+      return formData.officeIds.some((id) => existingOfficeIds.includes(id));
     });
 
     if (isDuplicate) {
@@ -68,7 +79,8 @@ export default function useCalendar() {
     const payload = {
       name: formData.name,
       year: parseInt(formData.year, 10),
-      offices: formData.officeIds, // 👈 Sending as an array
+      state: formData.state || formData.stateId,
+      branches: formData.officeIds, // 👈 Sending as an array
       isActive: formData.isActive
     };
 
@@ -94,8 +106,8 @@ export default function useCalendar() {
     const isDuplicate = calendars.some((c) => {
       if ((c._id || c.id) === id) return false;
       if (parseInt(c.year) !== parseInt(formData.year)) return false;
-      const existingOffices = Array.isArray(c.office) ? c.office : [c.office];
-      return formData.officeIds.some(oId => existingOffices.includes(oId));
+      const existingOfficeIds = extractOfficeIds(c);
+      return formData.officeIds.some((oId) => existingOfficeIds.includes(oId));
     });
 
     if (isDuplicate) {
@@ -104,8 +116,9 @@ export default function useCalendar() {
 
     const payload = {
       name: formData.name,
+      state: formData.state || formData.stateId,
       year: parseInt(formData.year, 10),
-      offices: formData.officeIds, // 👈 Sending as an array
+      branches: formData.officeIds, // 👈 Sending as an array
       isActive: formData.isActive
     };
 
@@ -146,18 +159,31 @@ export default function useCalendar() {
     }
   };
 
-  // 👇 Helper to handle rendering Office(s) whether string or array
-  const getOfficeNames = (officeId) => {
-    if (!officeId) return '—';
+  // 👇 Helper to render Office(s) whether populated objects, plain IDs, or arrays
+  const getOfficeNames = (row) => {
+    const raw = row?.branches ?? row?.office ?? row?.officeIds;
+    if (!raw) return '—';
 
-    const ids = Array.isArray(officeId) ? officeId : [officeId];
+    const list = Array.isArray(raw) ? raw : [raw];
+    if (list.length === 0) return '—';
 
-    const names = ids.map(id => {
-      const office = offices.find(o => o._id === id || o.id === id);
-      return office ? office.name : 'Unknown Office';
-    }).filter(name => name !== 'Unknown Office');
+    const names = list
+      .filter(Boolean)
+      .map((item) => {
+        // Populated branch object: { _id, name, state, ... }
+        if (typeof item === 'object') {
+          if (item.name) return item.name;
+          const id = item._id || item.id;
+          const office = offices.find((o) => o._id === id || o.id === id);
+          return office ? office.name : null;
+        }
+        // Plain ID
+        const office = offices.find((o) => o._id === item || o.id === item);
+        return office ? office.name : null;
+      })
+      .filter(Boolean);
 
-    return names.length > 0 ? names.join(', ') : 'Unknown Office';
+    return names.length > 0 ? names.join(', ') : '—';
   };
 
   // Filter Logic
@@ -220,15 +246,17 @@ export default function useCalendar() {
     },
     {
       header: 'Office',
-      render: (row) => (
-        <span
-          className="text-white/70 block max-w-[250px] truncate mx-auto text-center"
-          title={getOfficeNames(row.office)}
-        >
-          {getOfficeNames(row.office)}
-        </span>
-      ),
-      // render: (row) => <span className="text-white/70 block max-w-[250px] truncate" title={getOfficeNames(row.office)}>{getOfficeNames(row.office)}</span>,
+      render: (row) => {
+        const names = getOfficeNames(row);
+        return (
+          <span
+            className="text-white/70 block max-w-[250px] truncate mx-auto text-center"
+            title={names}
+          >
+            {names}
+          </span>
+        );
+      },
     },
     {
       header: 'Status',

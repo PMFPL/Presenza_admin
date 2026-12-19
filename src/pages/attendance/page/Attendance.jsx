@@ -8,24 +8,72 @@ import { captalizeWords } from '../../../utils/captalizeWords';
 import ShowFullImage from '../../../components/common/ShowFullImage';
 import { Users, UserCheck, UserX, Clock, AlertCircle, ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { formatDuration } from '../../../utils/formatedDuration';
+import { formatedTime } from '../../../utils/formateddateAndTime';
 
-// ---------- StatusBadge (copied from your original working file) ----------
+// ---------- Holiday detector ----------
+const isHolidayRow = (emp) => {
+  if (!emp) return false;
+  const statusStr = String(emp.attendanceStatus || emp.status || '').toUpperCase();
+  if (statusStr === 'HOLIDAY') return true;
+  if (emp.isHoliday === true || emp.holiday === true) return true;
+  if (emp.holiday && (emp.holiday.name || emp.holiday._id || emp.holiday.id)) return true;
+  if (emp.dayType && String(emp.dayType).toUpperCase() === 'HOLIDAY') return true;
+  return false;
+};
+
+// ---------- Punch Out resolver ----------
+const isAutoSessionPunchOut = (session) =>
+  Boolean(session?.autoPunchedOut) ||
+  (typeof session?.punchOutLocation?.address === 'string' &&
+    session.punchOutLocation.address.toLowerCase().includes('auto'));
+
+const resolvePunchOutTime = (emp) => {
+  // No punch-in -> no punch-out
+  if (!emp.firstPunchIn && !emp.firstPunchInLocal) return null;
+
+  const sessions = Array.isArray(emp.sessions) ? emp.sessions : [];
+  const lastSession = sessions.length > 0 ? sessions[sessions.length - 1] : null;
+
+  // 1) Exact punch-out recorded on the last session (not auto)
+  if (lastSession?.punchOut && !isAutoSessionPunchOut(lastSession)) {
+    return lastSession.punchOut;
+  }
+
+  // 2) Auto-punched-out should not show the default time
+  if (emp.autoPunchedOut === true) return null;
+  if (lastSession?.punchOut && isAutoSessionPunchOut(lastSession)) return null;
+
+  // 3) Row-level fallback: prefer lastPunchOut (exact) over lastPunchOutLocal (may hold default)
+  const rowPunchOut = emp.lastPunchOut || emp.punchOut || emp.lastPunchOutLocal || null;
+  if (!rowPunchOut) return null;
+
+  // 4) Hide shift-end default 06:30 PM when working time was not computed
+  const totalWorking = Number(emp.totalWorkingMinutes) || 0;
+  const formatted = (formatedTime(rowPunchOut) || '').trim().toUpperCase();
+  if (totalWorking <= 0 && (formatted === '06:30 PM' || formatted === '6:30 PM')) {
+    return null;
+  }
+
+  return rowPunchOut;
+};
+
+// ---------- StatusBadge ----------
 const StatusBadge = ({ status, attendanceStatus, morningShortLeave, eveningShortLeave, lateMinutes }) => {
   const [showTooltip, setShowTooltip] = useState(false);
-  
+
   let primaryStatus = attendanceStatus || status;
   let badgeColor = '';
   let icon = '';
   let tooltipText = '';
   let shortLeaveDetails = [];
-  
+
   if (morningShortLeave?.isShortLeave && morningShortLeave?.minutes > 0) {
     shortLeaveDetails.push(`Morning: ${formatDuration(morningShortLeave.minutes)}`);
   }
   if (eveningShortLeave?.isShortLeave && eveningShortLeave?.minutes > 0) {
     shortLeaveDetails.push(`Evening: ${formatDuration(eveningShortLeave.minutes)}`);
   }
-  
+
   switch (primaryStatus) {
     case 'PRESENT':
       if (lateMinutes > 0) {
@@ -53,6 +101,11 @@ const StatusBadge = ({ status, attendanceStatus, morningShortLeave, eveningShort
       icon = '🌓';
       tooltipText = 'Half Day';
       break;
+    case 'HOLIDAY':
+      badgeColor = 'bg-blue-500/20 text-blue-400 border-blue-500/30';
+      icon = '📅';
+      tooltipText = 'Holiday';
+      break;
     default:
       badgeColor = 'bg-gray-500/20 text-gray-400 border-gray-500/30';
       icon = 'ℹ️';
@@ -75,7 +128,7 @@ const StatusBadge = ({ status, attendanceStatus, morningShortLeave, eveningShort
   }
 
   return (
-    <div 
+    <div
       className="relative inline-flex items-center"
       onMouseEnter={() => setShowTooltip(true)}
       onMouseLeave={() => setShowTooltip(false)}
@@ -87,7 +140,7 @@ const StatusBadge = ({ status, attendanceStatus, morningShortLeave, eveningShort
           <Info size={12} className="opacity-60 ml-0.5" />
         )}
       </span>
-      
+
       {showTooltip && (primaryStatus === 'SHORT_LEAVE' || (primaryStatus === 'PRESENT' && lateMinutes > 0)) && (
         <div className="absolute z-50 bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-900/95 backdrop-blur-sm text-white text-xs rounded-lg shadow-xl border border-white/10 whitespace-nowrap min-w-[150px]">
           <div className="font-medium text-white/90">{tooltipText}</div>
@@ -146,7 +199,7 @@ function Attendance() {
     employeeData,
     summaryStats: hookSummaryStats,
     filteredAttendance,
-    paginatedData,          // ← use this for the table
+    paginatedData,
     currentPage,
     setPage,
     totalPages,
@@ -160,39 +213,167 @@ function Attendance() {
   const enrichedData = useMemo(() => {
     if (!Array.isArray(paginatedData)) return [];
     return paginatedData.map(emp => {
+      const holiday = isHolidayRow(emp);
+
+      // 👇 Holiday rows: keep HOLIDAY and skip short-leave / half-day / NA overrides
+      if (holiday) {
+        const resolvedPunchOut = resolvePunchOutTime(emp);
+        return { ...emp, computedStatus: 'HOLIDAY', resolvedPunchOut, isHolidayRow: true };
+      }
+
       const isPresent = emp.attendanceStatus === 'PRESENT' || emp.status === 'PRESENT';
       const hasPunchOut = emp.lastPunchOutLocal || emp.lastPunchOut;
       let computedStatus = emp.attendanceStatus || emp.status || 'UNKNOWN';
       if (isPresent && !hasPunchOut) computedStatus = 'NA';
-      return { ...emp, computedStatus };
+
+      // Determine if day is completed (punched out)
+      const hasCompletedSession = Boolean(
+        emp.lastPunchOutLocal ||
+        emp.lastPunchOut ||
+        (Array.isArray(emp.sessions) && emp.sessions.length > 0 &&
+          emp.sessions[emp.sessions.length - 1]?.punchOut)
+      );
+
+      const totalWorking = Number(emp.totalWorkingMinutes) || 0;
+      const isShortLeaveByTime = hasCompletedSession && totalWorking > 0 && totalWorking <= 150;
+
+      // Short Leave detection
+      const hasShortLeave = Boolean(
+        isShortLeaveByTime ||
+        emp.morningShortLeave === true ||
+        emp.eveningShortLeave === true ||
+        emp.morningShortLeave?.isShortLeave ||
+        emp.eveningShortLeave?.isShortLeave ||
+        Number(emp.morningShortLeave?.minutes) > 0 ||
+        Number(emp.eveningShortLeave?.minutes) > 0 ||
+        Number(emp.morningShortLeave?.durationMinutes) > 0 ||
+        Number(emp.eveningShortLeave?.durationMinutes) > 0 ||
+        Number(emp.shortLeaveMinutes) > 0 ||
+        Number(emp.eveningShortLeaveMinutes) > 0 ||
+        Number(emp.morningShortLeaveMinutes) > 0 ||
+        emp.isShortLeave === true ||
+        emp.hasShortLeave === true ||
+        emp.shortLeave === true ||
+        (Array.isArray(emp.shortLeaves) && emp.shortLeaves.length > 0) ||
+        (emp.attendanceStatus || '').toUpperCase() === 'SHORT_LEAVE' ||
+        (emp.status || '').toUpperCase() === 'SHORT_LEAVE'
+      );
+
+      const isExplicitHalfDay = Boolean(
+        emp.isHalfDay ||
+        emp.halfDayType ||
+        (emp.attendanceStatus || '').toUpperCase() === 'HALF_DAY' ||
+        (emp.status || '').toUpperCase() === 'HALF_DAY'
+      );
+
+      // Inferred Half Day only for 2.5h < working <= 5h
+      const isInferredHalfDay = hasCompletedSession && (
+        Number(emp.morningShortLeave?.minutes) > 60 ||
+        Number(emp.eveningShortLeave?.minutes) > 60 ||
+        (totalWorking > 150 && totalWorking <= 300)
+      );
+
+      const isHalfDay = isExplicitHalfDay || isInferredHalfDay;
+
+      if (hasShortLeave && isHalfDay && hasCompletedSession) {
+        computedStatus = 'ABSENT';
+      } else if (hasShortLeave) {
+        computedStatus = 'SHORT_LEAVE';
+      } else if (isExplicitHalfDay) {
+        computedStatus = 'HALF_DAY';
+      }
+
+      // Resolve the real punch-out time (never show default 06:30 PM)
+      const resolvedPunchOut = resolvePunchOutTime(emp);
+
+      // Debug helper – check DevTools console to confirm which fields are present
+      console.log('[punchOut debug]', emp.employee?.employeeCode, {
+        sessions: (emp.sessions || []).map(s => ({
+          punchOut: s.punchOut,
+          autoPunchedOut: s.autoPunchedOut,
+          address: s.punchOutLocation?.address,
+        })),
+        lastPunchOut: emp.lastPunchOut,
+        lastPunchOutLocal: emp.lastPunchOutLocal,
+        autoPunchedOut: emp.autoPunchedOut,
+        totalWorkingMinutes: emp.totalWorkingMinutes,
+        resolvedPunchOut,
+      });
+
+      return { ...emp, computedStatus, resolvedPunchOut };
     });
   }, [paginatedData]);
 
-  // Override Status column
+  // Override Status + Punch Out columns
   const columns = useMemo(() => {
     if (!originalColumns || originalColumns.length === 0) return [];
-    const statusIndex = originalColumns.findIndex(col =>
+    const newColumns = [...originalColumns];
+
+    // ---- Status column override ----
+    const statusIndex = newColumns.findIndex(col =>
       col.Header === 'Status' || col.header === 'Status' || col.accessor === 'status'
     );
-    if (statusIndex === -1) return originalColumns;
-    const newColumns = [...originalColumns];
-    newColumns[statusIndex] = {
-      ...newColumns[statusIndex],
-      Cell: ({ row }) => {
-        const emp = row.original;
-        const status = emp.computedStatus || emp.attendanceStatus || emp.status || 'UNKNOWN';
+    if (statusIndex !== -1) {
+      newColumns[statusIndex] = {
+        ...newColumns[statusIndex],
+        render: (row) => {
+          const status = row.computedStatus || row.attendanceStatus || row.status || 'UNKNOWN';
+          return (
+            <StatusBadge
+              status={status}
+              attendanceStatus={status}
+              morningShortLeave={row.morningShortLeave}
+              eveningShortLeave={row.eveningShortLeave}
+              lateMinutes={row.lateMinutes}
+            />
+          );
+        },
+        Cell: ({ row }) => {
+          const emp = row.original;
+          const status = emp.computedStatus || emp.attendanceStatus || emp.status || 'UNKNOWN';
+          return (
+            <StatusBadge
+              status={status}
+              attendanceStatus={status}
+              morningShortLeave={emp.morningShortLeave}
+              eveningShortLeave={emp.eveningShortLeave}
+              lateMinutes={emp.lateMinutes}
+            />
+          );
+        },
+        accessor: 'computedStatus',
+      };
+    }
+
+    // ---- Punch Out column override ----
+    const punchOutIndex = newColumns.findIndex(col => {
+      const h = (col.Header || col.header || '').trim().toLowerCase();
+      return h === 'punch out' || col.accessor === 'punchOut';
+    });
+    if (punchOutIndex !== -1) {
+      const renderPunchOut = (row) => {
+        if (!row.firstPunchIn && !row.firstPunchInLocal) {
+          return <span className="text-white/30">—</span>;
+        }
+        const punchOut = row.resolvedPunchOut;
+        if (!punchOut) {
+          return <span className="text-white/30">—</span>;
+        }
         return (
-          <StatusBadge
-            status={status}
-            attendanceStatus={status}
-            morningShortLeave={emp.morningShortLeave}
-            eveningShortLeave={emp.eveningShortLeave}
-            lateMinutes={emp.lateMinutes}
-          />
+          <span className="text-white/80 text-sm">
+            {formatedTime(punchOut) || '—'}
+          </span>
         );
-      },
-      accessor: 'computedStatus',
-    };
+      };
+
+      newColumns[punchOutIndex] = {
+        ...newColumns[punchOutIndex],
+        render: renderPunchOut,
+        Cell: ({ row }) => renderPunchOut(row.original),
+        accessor: 'resolvedPunchOut',
+      };
+    }
+
     return newColumns;
   }, [originalColumns, enrichedData]);
 
@@ -213,27 +394,6 @@ function Attendance() {
         <GettingError error={error} />
       ) : (
         <div className="space-y-6">
-          {/* Summary Cards */}
-          {/* <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            <SummaryCard icon={Users} label="Total Employees" value={hookSummaryStats.total} color="blue" />
-            <SummaryCard
-              icon={UserCheck}
-              label="Present"
-              value={hookSummaryStats.present}
-              color="green"
-              subtitle={hookSummaryStats.total > 0 ? `${Math.round((hookSummaryStats.present / hookSummaryStats.total) * 100)}%` : ''}
-            />
-            <SummaryCard
-              icon={UserX}
-              label="Absent"
-              value={hookSummaryStats.absent}
-              color="red"
-              subtitle={hookSummaryStats.total > 0 ? `${Math.round((hookSummaryStats.absent / hookSummaryStats.total) * 100)}%` : ''}
-            />
-            <SummaryCard icon={Clock} label="Short Leave" value={hookSummaryStats.shortLeave} color="yellow" />
-            <SummaryCard icon={AlertCircle} label="Late Arrival" value={hookSummaryStats.late} color="orange" />
-          </div> */}
-
           {/* Main Table */}
           <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-sm border border-white/20 rounded-xl shadow-2xl overflow-hidden">
             {/* Filters */}
@@ -288,12 +448,12 @@ function Attendance() {
               </div>
             </div>
 
-            {/* Table - uses enrichedData from paginatedData */}
+            {/* Table */}
             <div className="p-0">
               <Table columns={columns} data={enrichedData} loading={loading} />
             </div>
 
-            {/* Pagination - uses metadata from filtered data */}
+            {/* Pagination */}
             {totalItems > 0 && (
               <div className="px-6 py-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
                 <div className="text-white/50 text-sm">
